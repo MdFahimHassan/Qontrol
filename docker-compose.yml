@@ -18,12 +18,27 @@ services:
       timeout: 5s
       retries: 10
 
+  # Live game state. Lets the backend keep running games across restarts, and lets you run
+  # several backend instances (docker compose up --scale backend=2 needs a load balancer in
+  # front and a free port range instead of the fixed 8080:8080 below).
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build: ./quiz-backend
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
+      GAME_STORE: redis
+      REDIS_URL: redis://redis:6379
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/quizapp
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: postgres

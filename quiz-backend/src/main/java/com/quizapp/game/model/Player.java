@@ -2,7 +2,9 @@ package com.quizapp.game.model;
 
 import com.quizapp.game.GameDtos.AnswerResult;
 
-public class Player {
+public class Player implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final String id;
     private final String reconnectToken;

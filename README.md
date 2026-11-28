@@ -51,7 +51,7 @@ Built as a full-stack project to explore real-time systems: WebSockets, server-a
 | Real-time | STOMP over SockJS (`@stomp/stompjs`, `sockjs-client`) |
 | Backend | Spring Boot 4.1 (Java 21), Spring Security + JWT, Spring WebSocket |
 | Database | PostgreSQL (quizzes and users) |
-| Live game state | In memory (see *Limitations*) |
+| Live game state | In memory by default, or Redis (`GAME_STORE=redis`, see *Running more than one backend*) |
 
 ---
 
@@ -151,6 +151,8 @@ All backend settings are environment variables with development defaults (see `a
 | `RATE_LIMIT_AUTH_PER_MIN` | `20` | Login/register attempts per IP |
 | `RATE_LIMIT_STATUS_PER_MIN` | `120` | PIN lookups per IP |
 | `RATE_LIMIT_JOIN_PER_MIN` | `200` | Join messages per IP (high on purpose: a classroom shares one IP) |
+| `GAME_STORE` | `memory` | Where live games are kept: `memory` or `redis` |
+| `REDIS_URL` | `redis://localhost:6379` | Only used with `GAME_STORE=redis`. Use `rediss://` for TLS |
 
 Frontend: `VITE_API_URL` (the backend URL).
 
@@ -161,7 +163,7 @@ Frontend: `VITE_API_URL` (the backend URL).
 ```bash
 cd quiz-backend && ./mvnw test      # unit tests: scoring, game engine, rate limiter, security checks
 ```
-`QuizBackendApplicationTests` (context loads) needs the database running; the others need nothing.
+`QuizBackendApplicationTests` (context loads) needs the database running. `RedisGameStoreTest` runs two backend "instances" against one Redis and is skipped unless a Redis is reachable (`docker run -p 6379:6379 -d redis:7`, or set `TEST_REDIS_HOST` / `TEST_REDIS_PORT`). The rest need nothing.
 
 End-to-end against a running backend:
 ```bash
@@ -190,13 +192,24 @@ The live demo runs on free tiers, and the whole setup costs nothing:
 
 Backend environment variables for a deployment: `SPRING_PROFILES_ACTIVE=prod`, `JWT_SECRET`, `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD`, `CORS_ALLOWED_ORIGINS` (your exact frontend URL, no trailing slash) and `FORWARD_HEADERS_STRATEGY=native`. See *Configuration* above for the full list.
 
-Run **one** backend instance only: live game state is in memory. For a classroom or event, a paid always-on instance avoids the free tier's sleep and restarts.
+By default live game state is in memory, so run **one** backend instance. To survive restarts or run several instances, add a Redis and set `GAME_STORE=redis` (next section). For a classroom or event, a paid always-on instance avoids the free tier's sleep and restarts.
+
+### Running more than one backend (Redis)
+
+Set `GAME_STORE=redis` and `REDIS_URL` on every backend instance (Upstash, Redis Cloud, or the `redis` service in `docker-compose.yml`). Then:
+
+- **Games survive restarts.** The whole game is saved to Redis after every change. If the server restarts or sleeps mid-question, players reconnect with their tokens and the question is closed within a few seconds of its deadline.
+- **Instances share games.** A host can be on one instance and players on others. Each change takes a short per-game lock in Redis, and every message is relayed through Redis pub/sub so browsers on every instance receive it.
+- **Rate limits stay per instance.** Each instance counts login/join attempts separately.
+- **Behind a load balancer, enable sticky sessions** (or allow only the WebSocket transport). WebSocket connections are fine, but SockJS's HTTP fallback sends several requests per connection that must reach the same instance.
+- Games are removed from Redis when the host ends them, when they go stale, or 4 hours after the last activity. If you deploy a version that changes the saved game format, games in progress at that moment are dropped.
+- Cost: every action loads and saves the whole game (about the size of the quiz plus the players), so very large rooms use more Redis bandwidth than the in-memory mode.
 
 ---
 
 ## Limitations
 
-- Live games are kept **in memory** on one backend instance. Restarting the backend ends running games, and you cannot run several instances yet. Moving `GameRegistry` to Redis is the planned fix.
+- With the default `GAME_STORE=memory`, live games are kept on one backend instance: restarting it ends running games and you cannot run several instances. Use `GAME_STORE=redis` to lift both limits.
 - If the host closes their tab mid-game, play pauses at the next reveal until they reopen the same `/host/<PIN>` link.
 - Free hosting tiers that sleep when idle will drop a running game.
 
@@ -211,7 +224,7 @@ Run **one** backend instance only: live game state is in memory. For a classroom
 - [x] Sound effects, QR join, mobile-first player screen
 - [x] Rate limiting, validation, clean error responses
 - [x] Deployed (Vercel + Render + Neon)
-- [ ] Redis-backed game state (multiple instances)
+- [x] Redis-backed game state (multiple instances)
 - [x] Public quiz library
 - [x] More question types (true/false, image, type-the-answer)
 - [x] Team mode

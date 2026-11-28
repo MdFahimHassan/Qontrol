@@ -7,7 +7,8 @@ import java.util.List;
 
 /** Immutable in-memory snapshot of a question, taken when the game is created. */
 public record GameQuestion(Long id, String text, String imageUrl, QuestionType type,
-                           int timeLimitSeconds, int points, List<GameOption> options) {
+                           int timeLimitSeconds, int points, List<GameOption> options)
+        implements java.io.Serializable {
 
     public boolean isTyped() {
         return type == QuestionType.TYPE_ANSWER;

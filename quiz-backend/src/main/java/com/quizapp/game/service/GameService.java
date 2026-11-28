@@ -34,10 +34,13 @@ import com.quizapp.game.model.GameSession;
 import com.quizapp.game.model.GameState;
 import com.quizapp.game.model.Player;
 import com.quizapp.game.model.PlayerAnswer;
+import com.quizapp.game.store.RedisGameBus;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
@@ -49,8 +52,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -59,8 +64,9 @@ import java.util.concurrent.TimeUnit;
  *  - it computes scores,
  *  - it never sends the correct answer before the reveal phase.
  *
- * Concurrency: every mutation of a session happens inside synchronized (session).
- * The scheduler thread (auto-reveal) and STOMP threads therefore never interleave.
+ * Concurrency: every mutation of a session happens inside registry.run / call, which hold the
+ * game's lock. The scheduler thread (auto-reveal) and STOMP threads therefore never interleave,
+ * and in Redis mode neither do different backend instances.
  */
 @Service
 public class GameService {
@@ -89,16 +95,41 @@ public class GameService {
 
     private final GameRegistry registry;
     private final SimpMessagingTemplate messaging;
+    /** Redis mode only: carries messages to browsers connected to OTHER backend instances too. */
+    private final RedisGameBus bus;
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+    /**
+     * Question timers armed by THIS instance, by room code. Deliberately not stored in the game:
+     * a timer cannot be saved to Redis. A timer that is out of date (the game moved on, was
+     * paused, or its question got more time) does nothing, see expireIfDue.
+     */
+    private final ConcurrentHashMap<String, ScheduledFuture<?>> timers = new ConcurrentHashMap<>();
 
+    /** Single-instance setup (and the unit tests): messages go straight to the local broker. */
     public GameService(GameRegistry registry, SimpMessagingTemplate messaging) {
         this.registry = registry;
         this.messaging = messaging;
+        this.bus = null;
+    }
+
+    /** Multi-instance setup: messages go through Redis so every instance's browsers get them. */
+    public GameService(GameRegistry registry, SimpMessagingTemplate messaging, RedisGameBus bus) {
+        this.registry = registry;
+        this.messaging = messaging;
+        this.bus = bus;
+    }
+
+    @Autowired
+    public GameService(GameRegistry registry, SimpMessagingTemplate messaging,
+                       ObjectProvider<RedisGameBus> bus) {
+        this(registry, messaging, bus.getIfAvailable());
     }
 
     @PostConstruct
     void startCleanupJob() {
         scheduler.scheduleWithFixedDelay(this::cleanupStaleGames, 1, 1, TimeUnit.MINUTES);
+        // Redis mode: if the instance that opened a question died or restarted, close it anyway.
+        scheduler.scheduleWithFixedDelay(this::recoverOverdueQuestions, 3, 3, TimeUnit.SECONDS);
     }
 
     @PreDestroy
@@ -126,39 +157,31 @@ public class GameService {
         }
 
         removeAbandonedLobbies(host.getId());
-        if (countOpenGames(host.getId()) >= MAX_GAMES_PER_HOST) {
+        if (registry.codesOfHost(host.getId()).size() >= MAX_GAMES_PER_HOST) {
             throw new GameException("TOO_MANY_GAMES",
                     "You already have " + MAX_GAMES_PER_HOST + " games open. End one before starting another.");
         }
 
         final int teamCount = GameLogic.clampTeamCount(requestedTeamCount);
-        GameSession session = registry.create(code ->
+        GameSession created = registry.create(code ->
                 new GameSession(code, host.getId(), quiz.getId(), quiz.getTitle(), questions, teamCount));
-        synchronized (session) {
-            session.setLastEvent(new GameEvent(LOBBY_UPDATE, lobbyData(session)));
-        }
-        log.info("Game {} created for quiz {} by user {}", session.getRoomCode(), quiz.getId(), host.getId());
-        return new CreateGameResponse(session.getRoomCode(), quiz.getTitle(), questions.size(), teamCount);
+        final String roomCode = created.getRoomCode();
+        registry.run(roomCode, session ->
+                session.setLastEvent(new GameEvent(LOBBY_UPDATE, lobbyData(session))));
+        log.info("Game {} created for quiz {} by user {}", roomCode, quiz.getId(), host.getId());
+        return new CreateGameResponse(roomCode, quiz.getTitle(), questions.size(), teamCount);
     }
 
     /** Empty, untouched lobbies from a host's earlier clicks are dropped when they start a new game. */
     private void removeAbandonedLobbies(Long hostUserId) {
         long now = System.currentTimeMillis();
-        for (GameSession existing : registry.all()) {
-            synchronized (existing) {
-                if (hostUserId.equals(existing.getHostUserId()) && isAbandonedLobby(existing, now)) {
-                    registry.remove(existing.getRoomCode());
+        for (String code : registry.codesOfHost(hostUserId)) {
+            registry.runIfPresent(code, existing -> {
+                if (isAbandonedLobby(existing, now)) {
+                    registry.remove(code);
                 }
-            }
+            });
         }
-    }
-
-    private int countOpenGames(Long hostUserId) {
-        int count = 0;
-        for (GameSession existing : registry.all()) {
-            if (hostUserId.equals(existing.getHostUserId())) count++;
-        }
-        return count;
     }
 
     static boolean isAbandonedLobby(GameSession session, long now) {
@@ -168,11 +191,9 @@ public class GameService {
     }
 
     public GameStatusResponse status(String roomCode) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
-            return new GameStatusResponse(session.getRoomCode(), session.getState().name(),
-                    session.getQuizTitle(), session.playerCount());
-        }
+        return registry.view(roomCode, session ->
+                new GameStatusResponse(session.getRoomCode(), session.getState().name(),
+                        session.getQuizTitle(), session.playerCount()));
     }
 
     private GameQuestion toGameQuestion(QuestionResponse q, int number) {
@@ -210,8 +231,7 @@ public class GameService {
     // =====================================================================
 
     public void join(String roomCode, String connId, JoinRequest request) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             session.touch();
 
             // --- reconnect with the secret token we handed out earlier ---
@@ -267,12 +287,11 @@ public class GameService {
 
             sendPrivate(connId, "/queue/join", ack(session, player));
             broadcastLobby(session);
-        }
+        });
     }
 
     public void submitAnswer(String roomCode, String connId, AnswerRequest request) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             session.touch();
             Player player = session.findPlayerByConnection(connId);
             if (player == null) {
@@ -330,7 +349,7 @@ public class GameService {
             if (allConnectedPlayersAnswered(session)) {
                 reveal(session);
             }
-        }
+        });
     }
 
     // =====================================================================
@@ -338,8 +357,7 @@ public class GameService {
     // =====================================================================
 
     public void startGame(String roomCode, Long userId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             requireHost(session, userId);
             session.touch();
             if (session.getState() != GameState.LOBBY) {
@@ -349,13 +367,12 @@ public class GameService {
                 throw new GameException("NO_PLAYERS", "Wait for at least one player to join");
             }
             startQuestion(session, 0);
-        }
+        });
     }
 
     /** Host freezes the clock on the open question. Players cannot answer until it resumes. */
     public void pauseGame(String roomCode, Long userId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             requireHost(session, userId);
             session.touch();
             if (session.getState() != GameState.QUESTION) {
@@ -363,16 +380,15 @@ public class GameService {
             }
             if (session.isPaused()) return; // idempotent: a double click does nothing
             long remaining = Math.max(0L, session.getQuestionEndsAtMs() - System.currentTimeMillis());
-            session.cancelTimer();
+            cancelTimer(session.getRoomCode());
             session.pause(remaining);
             publish(session, new GameEvent(PAUSED, new PausedData(session.getCurrentQuestionIndex(), remaining)));
-        }
+        });
     }
 
     /** Host restarts the clock with exactly the time that was left. */
     public void resumeGame(String roomCode, Long userId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             requireHost(session, userId);
             session.touch();
             if (session.getState() != GameState.QUESTION) {
@@ -398,21 +414,19 @@ public class GameService {
 
             final String code = session.getRoomCode();
             final int index = session.getCurrentQuestionIndex();
-            session.setTimer(scheduler.schedule(() -> onTimerExpired(code, index),
-                    remaining + ANSWER_GRACE_MS, TimeUnit.MILLISECONDS));
-        }
+            armTimer(code, index, remaining + ANSWER_GRACE_MS);
+        });
     }
 
     /** Host throws the open question away: nobody scores, and the game moves straight on. */
     public void skipQuestion(String roomCode, Long userId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             requireHost(session, userId);
             session.touch();
             if (session.getState() != GameState.QUESTION) {
                 throw new GameException("INVALID_STATE", "No question is open");
             }
-            session.cancelTimer();
+            cancelTimer(session.getRoomCode());
             session.clearPause();
 
             GameQuestion q = session.currentQuestion();
@@ -425,26 +439,24 @@ public class GameService {
             } else {
                 startQuestion(session, next);
             }
-        }
+        });
     }
 
     /** Host ends the current question early. */
     public void revealNow(String roomCode, Long userId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             requireHost(session, userId);
             session.touch();
             if (session.getState() != GameState.QUESTION) {
                 throw new GameException("INVALID_STATE", "No question is open");
             }
             reveal(session);
-        }
+        });
     }
 
     /** Host moves on from the reveal screen: next question, or the final results. */
     public void nextQuestion(String roomCode, Long userId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             requireHost(session, userId);
             session.touch();
             if (session.getState() != GameState.REVEAL) {
@@ -456,25 +468,23 @@ public class GameService {
             } else {
                 startQuestion(session, next);
             }
-        }
+        });
     }
 
     /** Host closes the room. Everyone is told, then the session is dropped. */
     public void endGame(String roomCode, Long userId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             requireHost(session, userId);
-            session.cancelTimer();
+            cancelTimer(roomCode);
             broadcast(session, new GameEvent(CANCELLED, new CancelledData("The host ended the game")));
             registry.remove(roomCode);
-        }
+        });
         log.info("Game {} ended by host", roomCode);
     }
 
     /** Host removes a player — lobby only. */
     public void kick(String roomCode, Long userId, String playerId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             requireHost(session, userId);
             session.touch();
             if (session.getState() != GameState.LOBBY) {
@@ -488,7 +498,7 @@ public class GameService {
             sendPrivate(removed.getConnectionId(), "/queue/kicked",
                     new ErrorEvent("KICKED", "The host removed you from the game"));
             broadcastLobby(session);
-        }
+        });
     }
 
     // =====================================================================
@@ -496,8 +506,7 @@ public class GameService {
     // =====================================================================
 
     public void sync(String roomCode, String connId, Long userId) {
-        GameSession session = registry.require(roomCode);
-        synchronized (session) {
+        registry.run(roomCode, session -> {
             session.touch();
             boolean host = userId != null && userId.equals(session.getHostUserId());
             Player player = host ? null : session.findPlayerByConnection(connId);
@@ -522,7 +531,7 @@ public class GameService {
                     answeredText,
                     questionOnScreen ? session.getLastQuestion() : null,
                     System.currentTimeMillis()));
-        }
+        });
     }
 
     // =====================================================================
@@ -541,29 +550,27 @@ public class GameService {
         String roomCode = registry.roomOf(connId);
         if (roomCode == null) return;
 
-        registry.find(roomCode).ifPresent(session -> {
-            synchronized (session) {
-                Player player = session.findPlayerByConnection(connId);
-                registry.unbind(connId);
-                if (player == null) return; // already replaced by a newer connection
+        registry.runIfPresent(roomCode, session -> {
+            Player player = session.findPlayerByConnection(connId);
+            registry.unbind(connId);
+            if (player == null) return; // already replaced by a newer connection
 
-                if (session.getState() == GameState.LOBBY) {
-                    session.removePlayer(player.getId());
-                    broadcastLobby(session);
-                } else {
-                    // Keep their score; they can come back with their reconnect token.
-                    player.setConnected(false);
-                    if (session.getState() == GameState.QUESTION && !session.isPaused()
-                            && allConnectedPlayersAnswered(session)) {
-                        reveal(session);
-                    }
+            if (session.getState() == GameState.LOBBY) {
+                session.removePlayer(player.getId());
+                broadcastLobby(session);
+            } else {
+                // Keep their score; they can come back with their reconnect token.
+                player.setConnected(false);
+                if (session.getState() == GameState.QUESTION && !session.isPaused()
+                        && allConnectedPlayersAnswered(session)) {
+                    reveal(session);
                 }
             }
         });
     }
 
     // =====================================================================
-    // Internals — all of these assume the caller holds synchronized (session)
+    // Internals — all of these assume the caller is inside registry.run / call for that game
     // =====================================================================
 
     private void startQuestion(GameSession session, int index) {
@@ -585,18 +592,46 @@ public class GameService {
         publish(session, new GameEvent(QUESTION, questionData));
 
         final String roomCode = session.getRoomCode();
-        session.setTimer(scheduler.schedule(() -> onTimerExpired(roomCode, index),
-                limitMs + ANSWER_GRACE_MS, TimeUnit.MILLISECONDS));
+        armTimer(roomCode, index, limitMs + ANSWER_GRACE_MS);
     }
 
-    private void onTimerExpired(String roomCode, int questionIndex) {
+    private void armTimer(String roomCode, int questionIndex, long delayMs) {
+        cancelTimer(roomCode);
+        timers.put(roomCode, scheduler.schedule(() -> expireIfDue(roomCode, questionIndex),
+                delayMs, TimeUnit.MILLISECONDS));
+    }
+
+    private void cancelTimer(String roomCode) {
+        ScheduledFuture<?> timer = timers.remove(roomCode);
+        if (timer != null) {
+            timer.cancel(false);
+        }
+    }
+
+    /** Redis mode: closes questions whose own instance never did (it restarted or died). */
+    private void recoverOverdueQuestions() {
         try {
-            registry.find(roomCode).ifPresent(session -> {
-                synchronized (session) {
-                    if (session.getState() == GameState.QUESTION && !session.isPaused()
-                            && session.getCurrentQuestionIndex() == questionIndex) {
-                        reveal(session);
-                    }
+            for (String roomCode : registry.overdueRooms(System.currentTimeMillis())) {
+                expireIfDue(roomCode, null);
+            }
+        } catch (Exception e) {
+            log.error("Recovering overdue questions failed", e);
+        }
+    }
+
+    /**
+     * Closes the open question if its time really is up. Timers are only hints: another instance
+     * may have moved the game on, or the host may have paused / resumed it (which changes the
+     * deadline) since this timer was armed, so everything is re-checked against the game itself.
+     * expectedIndex null = any question.
+     */
+    private void expireIfDue(String roomCode, Integer expectedIndex) {
+        try {
+            registry.runIfPresent(roomCode, session -> {
+                if (session.getState() == GameState.QUESTION && !session.isPaused()
+                        && (expectedIndex == null || session.getCurrentQuestionIndex() == expectedIndex)
+                        && System.currentTimeMillis() >= session.getQuestionEndsAtMs()) {
+                    reveal(session);
                 }
             });
         } catch (Exception e) {
@@ -606,7 +641,7 @@ public class GameService {
     }
 
     private void reveal(GameSession session) {
-        session.cancelTimer();
+        cancelTimer(session.getRoomCode());
         session.clearPause();
         session.setState(GameState.REVEAL);
 
@@ -668,7 +703,7 @@ public class GameService {
     }
 
     private void finish(GameSession session) {
-        session.cancelTimer();
+        cancelTimer(session.getRoomCode());
         session.clearPause();
         session.setState(GameState.FINISHED);
         List<LeaderboardEntry> board = GameLogic.buildLeaderboard(session.getPlayers(), Map.of());
@@ -719,11 +754,21 @@ public class GameService {
 
     /** Broadcast only (transient events such as answer counts). */
     private void broadcast(GameSession session, GameEvent event) {
-        messaging.convertAndSend("/topic/room/" + session.getRoomCode(), event);
+        String destination = "/topic/room/" + session.getRoomCode();
+        if (bus != null) {
+            bus.topic(destination, event);
+        } else {
+            messaging.convertAndSend(destination, event);
+        }
     }
 
     private void sendPrivate(String connId, String destination, Object payload) {
-        if (connId != null) {
+        if (connId == null) {
+            return;
+        }
+        if (bus != null) {
+            bus.user(connId, destination, payload);
+        } else {
             messaging.convertAndSendToUser(connId, destination, payload);
         }
     }
@@ -735,17 +780,17 @@ public class GameService {
     private void cleanupStaleGames() {
         try {
             long now = System.currentTimeMillis();
-            for (GameSession session : registry.all()) {
-                synchronized (session) {
+            for (String roomCode : registry.codes()) {
+                registry.runIfPresent(roomCode, session -> {
                     long idle = now - session.getLastActivityMs();
                     boolean stale = idle > IDLE_TIMEOUT_MS
                             || (session.getState() == GameState.FINISHED && idle > FINISHED_TIMEOUT_MS);
                     if (stale) {
-                        session.cancelTimer();
-                        registry.remove(session.getRoomCode());
-                        log.info("Removed stale game {}", session.getRoomCode());
+                        cancelTimer(roomCode);
+                        registry.remove(roomCode);
+                        log.info("Removed stale game {}", roomCode);
                     }
-                }
+                });
             }
         } catch (Exception e) {
             log.error("Game cleanup failed", e);

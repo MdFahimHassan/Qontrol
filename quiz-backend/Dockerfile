@@ -5,7 +5,8 @@ WORKDIR /app
 COPY pom.xml .
 RUN mvn -B -q dependency:go-offline
 COPY src ./src
-RUN mvn -B -q -DskipTests package
+# maven.test.skip also skips COMPILING the tests, so the image build never depends on them
+RUN mvn -B -q -Dmaven.test.skip=true package
 
 # ---- run stage: small JRE image ----
 FROM eclipse-temurin:21-jre

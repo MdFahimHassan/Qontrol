@@ -109,6 +109,13 @@ avgResponseMs, correctAnswer }` per question. Aggregates only, no player names.
 | `POST /api/quizzes/{id}/copy` | copies a public (or your own) quiz into your account as a private quiz. 404 for someone else's private quiz. Max 100 quizzes per user. |
 
 ## Known limits (v1)
-* State is in memory: restarting the backend drops live games (Redis is the planned fix — everything goes through `GameRegistry`).
-* Single backend instance only (the simple in-memory STOMP broker is not clustered).
+* With `GAME_STORE=memory` (default) state is in memory: restarting the backend drops live games, and only a single backend instance can run. `GAME_STORE=redis` lifts both limits (see below).
 * If the host disconnects mid-game the game pauses at the next reveal until they reconnect and `sync`.
+
+## Where the game lives (server side)
+
+The wire protocol above does not change with the storage mode. Server side, a game is either kept
+in memory (`GAME_STORE=memory`, one instance) or saved to Redis after every change
+(`GAME_STORE=redis`). In Redis mode every message in this document is published to the Redis
+channel `qontrol:out` and delivered to browsers by whichever instance they are connected to, so
+clients cannot tell which instance a message came from. Sending order is preserved.

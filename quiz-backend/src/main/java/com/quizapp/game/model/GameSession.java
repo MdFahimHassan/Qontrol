@@ -4,6 +4,7 @@ import com.quizapp.game.GameDtos.GameEvent;
 import com.quizapp.game.GameDtos.QuestionData;
 import com.quizapp.game.GameDtos.QuestionStats;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -11,13 +12,20 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ScheduledFuture;
 
 /**
- * All state of one live game. NOT thread-safe by itself: GameService always
- * does `synchronized (session)` around any read-modify-write.
+ * All state of one live game. NOT thread-safe by itself: GameRegistry.run/call always
+ * wraps any read-modify-write in a lock (a JVM monitor, or a Redis lock when the game
+ * state lives in Redis).
+ *
+ * Serializable so the whole game can be snapshotted into Redis. The question timer is
+ * deliberately NOT part of the session: it is a local ScheduledFuture owned by GameService.
+ * Bump serialVersionUID whenever a field is added or removed, otherwise games saved by an
+ * older version simply fail to load (they are dropped, never half-restored).
  */
-public class GameSession {
+public class GameSession implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final String roomCode;
     private final Long hostUserId;
@@ -38,10 +46,11 @@ public class GameSession {
     private long questionEndsAtMs;
     private boolean paused;
     private long pausedRemainingMs;
-    private ScheduledFuture<?> timer;
     private GameEvent lastEvent;
     private QuestionData lastQuestion;
     private volatile long lastActivityMs = System.currentTimeMillis();
+    /** Set when the game was removed during an operation, so it is not written back to Redis. */
+    private transient boolean discarded;
 
     public GameSession(String roomCode, Long hostUserId, Long quizId, String quizTitle,
                        List<GameQuestion> questions) {
@@ -116,18 +125,9 @@ public class GameSession {
 
     public List<QuestionStats> getQuestionStats() { return questionStats; }
 
-    // ----- timer -----
-    public void setTimer(ScheduledFuture<?> timer) {
-        cancelTimer();
-        this.timer = timer;
-    }
-
-    public void cancelTimer() {
-        if (timer != null) {
-            timer.cancel(false);
-            timer = null;
-        }
-    }
+    // ----- discarded (removed while an operation was running) -----
+    public boolean isDiscarded() { return discarded; }
+    public void discard() { this.discarded = true; }
 
     // ----- activity (for idle cleanup) -----
     public void touch() { lastActivityMs = System.currentTimeMillis(); }
