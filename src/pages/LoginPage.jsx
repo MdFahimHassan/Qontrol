@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { authService } from '../services/authService';
+import { useServerStatus } from '../services/serverStatus';
 import { useAuth } from '../hooks/useAuth';
+import { describeError } from '../utils/errors';
 import DoodleBackground from '../components/common/DoodleBackground';
 import CursorTrail from '../components/common/CursorTrail';
+import ServerWakeNotice from '../components/common/ServerWakeNotice';
 import Input from '../components/common/Input';
 import Button from '../components/common/Button';
 
@@ -20,6 +23,7 @@ export default function LoginPage() {
 
   const { login } = useAuth();
   const navigate = useNavigate();
+  const serverStatus = useServerStatus();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -33,11 +37,13 @@ export default function LoginPage() {
       login(token, user);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to login. Check your credentials.');
+      setError(describeError(err, 'Failed to login. Check your credentials.'));
     } finally {
       setLoading(false);
     }
   };
+
+  const waiting = loading && serverStatus !== 'ready';
 
   return (
     <div className="relative flex items-center justify-center min-h-screen px-4 bg-pitch overflow-hidden">
@@ -48,8 +54,13 @@ export default function LoginPage() {
           HOST LOGIN
         </h2>
 
+        <ServerWakeNotice className="mb-4" />
+
         {error && (
-          <div className="p-3 mb-4 text-sm text-coral bg-coral/10 border border-coral/30 rounded-lg">
+          <div
+            role="alert"
+            className="p-3 mb-4 text-sm text-coral bg-coral/10 border border-coral/30 rounded-lg"
+          >
             {error}
           </div>
         )}
@@ -59,6 +70,7 @@ export default function LoginPage() {
             label="Email"
             type="email"
             required
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="host@example.com"
@@ -68,13 +80,14 @@ export default function LoginPage() {
             label="Password"
             type="password"
             required
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
           />
 
           <Button type="submit" loading={loading} className="w-full">
-            {loading ? 'SIGNING IN…' : 'SIGN IN'}
+            {waiting ? 'WAKING SERVER…' : loading ? 'SIGNING IN…' : 'SIGN IN'}
           </Button>
         </form>
 

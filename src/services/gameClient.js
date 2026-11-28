@@ -40,7 +40,14 @@ const MAX_TRIES = 5;
 // Errors that mean "this room is gone / you are not in it" even after we were ready.
 const FATAL_ANY_TIME = new Set(['ROOM_NOT_FOUND', 'REJOIN_FAILED', 'NOT_IN_GAME']);
 // Errors that mean the answer we just sent did not count.
-const ANSWER_ERRORS = new Set(['ANSWER_CLOSED', 'STALE_QUESTION', 'ALREADY_ANSWERED', 'INVALID_OPTION']);
+const ANSWER_ERRORS = new Set([
+  'ANSWER_CLOSED',
+  'STALE_QUESTION',
+  'ALREADY_ANSWERED',
+  'INVALID_OPTION',
+  'INVALID_ANSWER',
+  'PAUSED',
+]);
 // Errors after which a saved player ticket is useless.
 const FORGET_TICKET = new Set(['ROOM_NOT_FOUND', 'REJOIN_FAILED', 'NOT_IN_GAME', 'GAME_IN_PROGRESS']);
 
@@ -222,6 +229,8 @@ export function createGameClient({ dispatch, getState, socketFactory = createSoc
       return;
     }
     if (ANSWER_ERRORS.has(error.code)) {
+      // The answer did not count (e.g. the host paused just as it was sent), so allow another try.
+      if (error.code !== 'ALREADY_ANSWERED') s.answeredQuestion = null;
       dispatch({ type: 'ANSWER_REJECTED', code: error.code });
     }
     dispatch({ type: 'ERROR', error, fatal: false });
@@ -240,6 +249,29 @@ export function createGameClient({ dispatch, getState, socketFactory = createSoc
   function send(action, body) {
     if (!session?.ready) return false;
     return publishJson(session.client, `/app/game/${session.roomCode}/${action}`, body);
+  }
+
+  // One answer per question, whether it is a tapped option or typed text.
+  function sendAnswer(choice) {
+    const state = getState();
+    const s = session;
+    if (!s?.ready || state.phase !== 'QUESTION' || !state.question || state.paused) return false;
+    const questionIndex = state.question.questionIndex;
+    if (state.myChoice || s.answeredQuestion === questionIndex) return false; // one answer only
+
+    s.answeredQuestion = questionIndex;
+    dispatch({ type: 'MY_ANSWER', ...choice });
+    const sent = send('answer', { questionIndex, ...choice });
+    if (!sent) {
+      s.answeredQuestion = null;
+      dispatch({ type: 'ANSWER_REJECTED', code: 'OFFLINE' });
+      dispatch({
+        type: 'ERROR',
+        error: { code: 'OFFLINE', message: 'Connection lost. Reconnecting, then try again.' },
+        fatal: false,
+      });
+    }
+    return sent;
   }
 
   return {
@@ -271,28 +303,12 @@ export function createGameClient({ dispatch, getState, socketFactory = createSoc
     nextQuestion: () => send('next'),
     endGame: () => send('end'),
     kickPlayer: (playerId) => send('kick', { playerId }),
+    pauseGame: () => send('pause'),
+    resumeGame: () => send('resume'),
+    skipQuestion: () => send('skip'),
 
-    submitAnswer(optionIndex) {
-      const state = getState();
-      const s = session;
-      if (!s?.ready || state.phase !== 'QUESTION' || !state.question) return false;
-      const questionIndex = state.question.questionIndex;
-      if (state.myChoice || s.answeredQuestion === questionIndex) return false; // one answer only
-
-      s.answeredQuestion = questionIndex;
-      dispatch({ type: 'MY_ANSWER', optionIndex });
-      const sent = send('answer', { questionIndex, optionIndex });
-      if (!sent) {
-        s.answeredQuestion = null;
-        dispatch({ type: 'ANSWER_REJECTED', code: 'OFFLINE' });
-        dispatch({
-          type: 'ERROR',
-          error: { code: 'OFFLINE', message: 'Connection lost. Reconnecting, then try again.' },
-          fatal: false,
-        });
-      }
-      return sent;
-    },
+    submitAnswer: (optionIndex) => sendAnswer({ optionIndex }),
+    submitTextAnswer: (text) => sendAnswer({ text: String(text ?? '').trim() }),
 
     clearError: () => dispatch({ type: 'CLEAR_ERROR' }),
   };

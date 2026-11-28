@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { LayoutGroup, motion } from 'framer-motion';
 import { formatScore } from '../../utils/scoring';
+import TeamBadge from './TeamBadge';
 
 const RANK_TONE = { 1: 'text-amber', 2: 'text-chalk', 3: 'text-coral' };
 const SPRING = { type: 'spring', stiffness: 380, damping: 34 };
@@ -44,6 +45,7 @@ export default function Leaderboard({ entries, meId, animateFromPrevious = false
                 {rank}
               </span>
               <span className="flex-1 truncate font-display font-semibold text-chalk">
+                <TeamBadge teamIndex={entry.teamIndex} className="mr-2 align-middle" />
                 {entry.nickname}
                 {mine && <span className="font-doodle text-amber"> (you)</span>}
               </span>

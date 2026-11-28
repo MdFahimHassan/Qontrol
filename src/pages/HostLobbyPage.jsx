@@ -6,6 +6,7 @@ import { play, unlockAudio } from '../utils/sound';
 import Navbar from '../components/layout/Navbar';
 import PageContainer from '../components/layout/PageContainer';
 import PlayerList from '../components/game/PlayerList';
+import TeamBadge from '../components/game/TeamBadge';
 import FlapText from '../components/game/FlapText';
 import GameError from '../components/game/GameError';
 import RoomLoading from '../components/game/RoomLoading';
@@ -76,6 +77,18 @@ export default function HostLobbyPage() {
             <h2 className="font-display font-bold text-xl">Players</h2>
             <FlapText value={game.playerCount} size="sm" tone="cyan" />
           </div>
+          {game.teamCount >= 2 && (
+            <ul className="flex flex-wrap gap-x-5 gap-y-1 mb-4 font-doodle text-lg text-chalk-dim" aria-label="Team sizes">
+              {Array.from({ length: game.teamCount }, (_, t) => (
+                <li key={t} className="inline-flex items-center gap-2">
+                  <TeamBadge teamIndex={t} showName />
+                  <span className="font-mono text-sm tabular-nums">
+                    {game.players.filter((p) => p.teamIndex === t).length}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           <PlayerList
             players={game.players}
             onKick={(id) => game.kickPlayer(id)}

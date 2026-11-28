@@ -7,10 +7,21 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 // Shrinking ring around the seconds left. Turns coral for the last five seconds.
 // `endsAtMs` is a server timestamp; `offsetMs` corrects for the device's clock.
-export default function CountdownRing({ endsAtMs, offsetMs = 0, totalSeconds, size = 96, tick = false }) {
-  const { remainingMs, seconds } = useCountdown(endsAtMs, offsetMs);
+// `frozenMs` (set while the host has paused) stops the ring at that many ms left.
+export default function CountdownRing({
+  endsAtMs,
+  offsetMs = 0,
+  totalSeconds,
+  size = 96,
+  tick = false,
+  frozenMs = null,
+}) {
+  const live = useCountdown(endsAtMs, offsetMs);
+  const frozen = frozenMs != null;
+  const remainingMs = frozen ? frozenMs : live.remainingMs;
+  const seconds = frozen ? Math.ceil(frozenMs / 1000) : live.seconds;
   const fraction = Math.min(1, remainingMs / (Math.max(1, totalSeconds) * 1000));
-  const low = seconds <= 5;
+  const low = seconds <= 5 && !frozen;
 
   useEffect(() => {
     if (tick && low && seconds > 0) play('tick');
@@ -19,7 +30,7 @@ export default function CountdownRing({ endsAtMs, offsetMs = 0, totalSeconds, si
   return (
     <div
       role="timer"
-      aria-label={`${seconds} seconds left`}
+      aria-label={frozen ? `Paused, ${seconds} seconds left` : `${seconds} seconds left`}
       className={`relative shrink-0 rounded-full ${low && seconds > 0 ? 'animate-live-pulse' : ''}`}
       style={{ width: size, height: size }}
     >
@@ -30,7 +41,7 @@ export default function CountdownRing({ endsAtMs, offsetMs = 0, totalSeconds, si
           cy="50"
           r={RADIUS}
           fill="none"
-          stroke={low ? 'var(--color-coral)' : 'var(--color-amber)'}
+          stroke={low ? 'var(--color-coral)' : frozen ? 'var(--color-chalk-dim)' : 'var(--color-amber)'}
           strokeWidth="8"
           strokeLinecap="round"
           strokeDasharray={CIRCUMFERENCE}
@@ -40,7 +51,7 @@ export default function CountdownRing({ endsAtMs, offsetMs = 0, totalSeconds, si
       </svg>
       <span
         key={seconds}
-        className={`animate-flap absolute inset-0 grid place-items-center font-mono font-bold tabular-nums ${low ? 'text-coral' : 'text-chalk'}`}
+        className={`animate-flap absolute inset-0 grid place-items-center font-mono font-bold tabular-nums ${low ? 'text-coral' : frozen ? 'text-chalk-dim' : 'text-chalk'}`}
         style={{ fontSize: size * 0.36 }}
         aria-hidden="true"
       >

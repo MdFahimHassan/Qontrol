@@ -236,10 +236,10 @@ class GameServiceTest {
         QuestionData asked = (QuestionData) template.lastBroadcast("QUESTION").data();
         assertEquals(4, asked.options().size());
 
-        service.submitAnswer(room, "c1", new AnswerRequest(0, 2)); // correct
+        service.submitAnswer(room, "c1", AnswerRequest.choice(0, 2)); // correct
         assertEquals("QUESTION", service.status(room).state());     // Bo hasn't answered yet
         assertNull(template.lastPrivate("c1", "/queue/answer-result", AnswerResult.class)); // no early result
-        service.submitAnswer(room, "c2", new AnswerRequest(0, 1)); // wrong
+        service.submitAnswer(room, "c2", AnswerRequest.choice(0, 1)); // wrong
 
         assertEquals("REVEAL", service.status(room).state());
         RevealData reveal = (RevealData) template.lastBroadcast("REVEAL").data();
@@ -260,11 +260,11 @@ class GameServiceTest {
         join(room, "c2", "Bo");
         service.startGame(room, HOST_ID);
 
-        assertEquals("NOT_IN_GAME", errorCode(() -> service.submitAnswer(room, "stranger", new AnswerRequest(0, 0))));
-        assertEquals("INVALID_OPTION", errorCode(() -> service.submitAnswer(room, "c1", new AnswerRequest(0, 9))));
-        assertEquals("STALE_QUESTION", errorCode(() -> service.submitAnswer(room, "c1", new AnswerRequest(5, 0))));
-        service.submitAnswer(room, "c1", new AnswerRequest(0, 0));
-        assertEquals("ALREADY_ANSWERED", errorCode(() -> service.submitAnswer(room, "c1", new AnswerRequest(0, 1))));
+        assertEquals("NOT_IN_GAME", errorCode(() -> service.submitAnswer(room, "stranger", AnswerRequest.choice(0, 0))));
+        assertEquals("INVALID_OPTION", errorCode(() -> service.submitAnswer(room, "c1", AnswerRequest.choice(0, 9))));
+        assertEquals("STALE_QUESTION", errorCode(() -> service.submitAnswer(room, "c1", AnswerRequest.choice(5, 0))));
+        service.submitAnswer(room, "c1", AnswerRequest.choice(0, 0));
+        assertEquals("ALREADY_ANSWERED", errorCode(() -> service.submitAnswer(room, "c1", AnswerRequest.choice(0, 1))));
     }
 
     @Test
@@ -311,8 +311,8 @@ class GameServiceTest {
         JoinAck ann = join(room, "c1", "Ann");
         join(room, "c2", "Bo");
         service.startGame(room, HOST_ID);
-        service.submitAnswer(room, "c1", new AnswerRequest(0, 0));
-        service.submitAnswer(room, "c2", new AnswerRequest(0, 3));
+        service.submitAnswer(room, "c1", AnswerRequest.choice(0, 0));
+        service.submitAnswer(room, "c2", AnswerRequest.choice(0, 3));
 
         service.handleDisconnect("c1");
         service.join(room, "c1-new", new JoinRequest(null, ann.reconnectToken()));
@@ -333,7 +333,7 @@ class GameServiceTest {
         String room = openGame(question(1, "Q1", 20, 1000, 0), question(2, "Q2", 20, 1000, 1));
         join(room, "c1", "Ann");
         service.startGame(room, HOST_ID);
-        service.submitAnswer(room, "c1", new AnswerRequest(0, 3)); // only player -> auto reveal
+        service.submitAnswer(room, "c1", AnswerRequest.choice(0, 3)); // only player -> auto reveal
 
         service.sync(room, "c1", null);
         SyncData sync = template.lastPrivate("c1", "/queue/sync", SyncData.class);

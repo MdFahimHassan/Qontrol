@@ -9,6 +9,10 @@ import { AuthProvider } from './context/AuthContext.jsx';
 import '@fontsource/kalam/400.css';
 import '@fontsource/kalam/700.css';
 import './index.css';
+import { warmUp } from './services/serverStatus';
+
+// Wake the (free-tier) backend while the page is still loading.
+warmUp();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

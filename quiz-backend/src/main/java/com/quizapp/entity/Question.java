@@ -29,6 +29,13 @@ public class Question {
     @Column(name = "image_url")
     private String imageUrl;
 
+    // The column default lets Hibernate's `ddl-auto=update` add this to an existing table:
+    // rows saved before question types existed become MULTIPLE_CHOICE.
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "question_type", length = 20, columnDefinition = "varchar(20) default 'MULTIPLE_CHOICE'")
+    private QuestionType type = QuestionType.MULTIPLE_CHOICE;
+
     @Builder.Default
     @Column(name = "time_limit_seconds", nullable = false)
     private Integer timeLimitSeconds = 20;

@@ -1,3 +1,4 @@
 package com.quizapp.game.model;
 
-public record PlayerAnswer(int optionIndex, long elapsedMs, boolean correct, int points) {}
+/** optionIndex is -1 and text is set for type-the-answer; the reverse for choice questions. */
+public record PlayerAnswer(int optionIndex, String text, long elapsedMs, boolean correct, int points) {}

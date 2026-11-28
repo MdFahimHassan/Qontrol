@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import QuizBuilderPage from './pages/QuizBuilderPage';
+import LibraryPage from './pages/LibraryPage';
 import JoinGamePage from './pages/JoinGamePage';
 import PlayerLobbyPage from './pages/PlayerLobbyPage';
 import PlayerGamePage from './pages/PlayerGamePage';
@@ -48,6 +49,14 @@ function App({ socketFactory }) {
               element={
                 <ProtectedRoute>
                   <DashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/library"
+              element={
+                <ProtectedRoute>
+                  <LibraryPage />
                 </ProtectedRoute>
               }
             />

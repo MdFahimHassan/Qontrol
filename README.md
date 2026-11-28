@@ -23,6 +23,11 @@ Built as a full-stack project to explore real-time systems: WebSockets, server-a
 - Quiz builder with a live **preview** of exactly what players will see
 - One click on **Host live** opens a lobby with a big PIN, a QR code, and a player list with remove buttons
 - Run the game: question timer, live answer counter, reveal with vote counts, top-5 leaderboard, final podium
+- **Pause** the clock, **skip** a question, or show the answer early
+- Three question types: multiple choice, true/false, and type-the-answer (case, accents and spacing are ignored)
+- Optional **team mode** (2-4 teams, averaged scores so uneven teams stay fair)
+- Post-game breakdown of which questions were hardest
+- **Quiz library**: publish a quiz for others, or copy a public one and host it
 
 **Players**
 - Join with a PIN and a nickname, no account
@@ -114,6 +119,15 @@ npm run dev
 ```
 Runs on `http://localhost:5173`.
 
+### Or run everything with Docker
+
+```bash
+docker compose up --build
+```
+
+Then open http://localhost:3000. This starts Postgres, the backend and the frontend together.
+Set `JWT_SECRET` in your shell first if you want your own signing key.
+
 ### 4. Play
 1. Register as a host, create a quiz, click **Host live**.
 2. Open the join link (or scan the QR code) on your phone, or in a second browser window, and pick a nickname.
@@ -198,11 +212,11 @@ Run **one** backend instance only: live game state is in memory. For a classroom
 - [x] Rate limiting, validation, clean error responses
 - [x] Deployed (Vercel + Render + Neon)
 - [ ] Redis-backed game state (multiple instances)
-- [ ] Public quiz library
-- [ ] More question types (true/false, image, type-the-answer)
-- [ ] Team mode
-- [ ] Post-game analytics (which questions tripped people up)
-- [ ] Docker Compose for one-command setup
+- [x] Public quiz library
+- [x] More question types (true/false, image, type-the-answer)
+- [x] Team mode
+- [x] Post-game analytics (which questions tripped people up)
+- [x] Docker Compose for one-command setup
 
 ---
 

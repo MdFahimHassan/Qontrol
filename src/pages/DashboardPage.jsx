@@ -8,6 +8,7 @@ import DoodleBackground from '../components/common/DoodleBackground';
 import CursorTrail from '../components/common/CursorTrail';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ConfirmModal from '../components/common/ConfirmModal';
+import HostOptionsModal from '../components/dashboard/HostOptionsModal';
 import Button from '../components/common/Button';
 
 export default function DashboardPage() {
@@ -16,6 +17,8 @@ export default function DashboardPage() {
   const [error, setError] = useState('');
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const [hostingId, setHostingId] = useState(null);
+  const [optionsFor, setOptionsFor] = useState(null); // quiz being set up for hosting
+  const [publishingId, setPublishingId] = useState(null);
   const location = useLocation();
   const [notice, setNotice] = useState(location.state?.notice || '');
 
@@ -37,16 +40,32 @@ export default function DashboardPage() {
     fetchQuizzes();
   }, []);
 
-  const hostGame = async (quizId) => {
+  const hostGame = async (quizId, teams = 0) => {
     setNotice('');
     setHostingId(quizId);
     unlockAudio(); // lets the game screens play sounds later
     try {
-      const { roomCode } = await gameService.createGame(quizId);
+      const { roomCode } = await gameService.createGame(quizId, teams);
       navigate(`/host/${roomCode}`);
     } catch (err) {
       setNotice(err.response?.data?.message || 'Could not start a game. Try again.');
       setHostingId(null);
+      setOptionsFor(null);
+    }
+  };
+
+  const togglePublic = async (quiz) => {
+    setNotice('');
+    setPublishingId(quiz.id);
+    try {
+      const updated = await quizService.setVisibility(quiz.id, !quiz.isPublic);
+      setQuizzes((prev) =>
+        prev.map((q) => (q.id === quiz.id ? { ...q, isPublic: updated?.isPublic ?? !quiz.isPublic } : q))
+      );
+    } catch (err) {
+      setNotice(err.response?.data?.message || 'Could not change who can see this quiz.');
+    } finally {
+      setPublishingId(null);
     }
   };
 
@@ -72,6 +91,9 @@ export default function DashboardPage() {
           <p className="font-doodle text-lg text-chalk-dim">Welcome back, {user?.username || 'Host'}</p>
         </div>
         <div className="flex gap-4">
+          <Button to="/library" variant="ghost" size="sm">
+            Library
+          </Button>
           <Button to="/quiz/new" size="sm">
             + CREATE QUIZ
           </Button>
@@ -124,6 +146,11 @@ export default function DashboardPage() {
                 <div>
                   <h3 className="font-display font-bold text-xl text-chalk mb-2">
                     {quiz.title}
+                    {quiz.isPublic && (
+                      <span className="ml-2 align-middle rounded-full border border-cyan/40 bg-cyan/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-cyan">
+                        Public
+                      </span>
+                    )}
                   </h3>
                   <p className="text-chalk-dim text-sm mb-4 line-clamp-2">
                     {quiz.description || 'No description provided.'}
@@ -135,7 +162,7 @@ export default function DashboardPage() {
                     size="sm"
                     className="flex-1"
                     loading={hostingId === quiz.id}
-                    onClick={() => hostGame(quiz.id)}
+                    onClick={() => setOptionsFor(quiz)}
                   >
                     Host live
                   </Button>
@@ -149,11 +176,27 @@ export default function DashboardPage() {
                     Delete
                   </Button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => togglePublic(quiz)}
+                  disabled={publishingId === quiz.id}
+                  className="mt-3 self-start text-sm font-semibold text-cyan hover:text-cyan/80 disabled:opacity-50"
+                >
+                  {quiz.isPublic ? 'Unpublish from library' : 'Publish to library'}
+                </button>
               </div>
             ))}
           </div>
         )}
       </main>
+
+      <HostOptionsModal
+        open={optionsFor !== null}
+        quizTitle={optionsFor?.title}
+        busy={hostingId !== null}
+        onStart={(teams) => hostGame(optionsFor.id, teams)}
+        onCancel={() => setOptionsFor(null)}
+      />
 
       <ConfirmModal
         open={pendingDeleteId !== null}

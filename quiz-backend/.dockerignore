@@ -1,6 +1,4 @@
-target/
-.git/
-.idea/
-.vscode/
+target
+.git
+.idea
 *.iml
-HELP.md

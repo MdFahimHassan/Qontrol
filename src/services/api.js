@@ -2,6 +2,10 @@ import axios from 'axios';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8080',
+  // Without a timeout axios waits forever and the UI just spins. The slow first
+  // request after the free server sleeps is handled separately (serverStatus.js
+  // wakes it before auth calls), so 30s is generous for everything else.
+  timeout: 30_000,
   headers: {
     'Content-Type': 'application/json',
   },

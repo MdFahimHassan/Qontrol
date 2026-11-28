@@ -35,6 +35,12 @@ public class Quiz {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    // Listed in the public library when true. The default lets `ddl-auto=update` add the
+    // column to an existing table (old quizzes stay private). Treat null as false.
+    @Builder.Default
+    @Column(name = "is_public", columnDefinition = "boolean default false")
+    private Boolean isPublic = false;
+
     @Builder.Default
     @OrderBy("id ASC")
     @OneToMany(mappedBy = "quiz", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

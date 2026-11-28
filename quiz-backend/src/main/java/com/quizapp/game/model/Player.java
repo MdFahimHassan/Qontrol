@@ -12,6 +12,9 @@ public class Player {
     private String connectionId;
     private boolean connected = true;
 
+    /** Team number in team mode (0-based), null when playing solo. */
+    private Integer teamIndex;
+
     private int score;
     private int correctCount;
     private AnswerResult lastResult;
@@ -30,6 +33,8 @@ public class Player {
     public void setConnectionId(String connectionId) { this.connectionId = connectionId; }
     public boolean isConnected() { return connected; }
     public void setConnected(boolean connected) { this.connected = connected; }
+    public Integer getTeamIndex() { return teamIndex; }
+    public void setTeamIndex(Integer teamIndex) { this.teamIndex = teamIndex; }
     public int getScore() { return score; }
     public int getCorrectCount() { return correctCount; }
     public AnswerResult getLastResult() { return lastResult; }

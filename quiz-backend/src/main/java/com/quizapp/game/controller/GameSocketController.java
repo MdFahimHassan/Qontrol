@@ -76,6 +76,21 @@ public class GameSocketController {
         gameService.revealNow(roomCode, userIdOf(principal));
     }
 
+    @MessageMapping("/game/{roomCode}/pause")
+    public void pause(@DestinationVariable String roomCode, Principal principal) {
+        gameService.pauseGame(roomCode, userIdOf(principal));
+    }
+
+    @MessageMapping("/game/{roomCode}/resume")
+    public void resume(@DestinationVariable String roomCode, Principal principal) {
+        gameService.resumeGame(roomCode, userIdOf(principal));
+    }
+
+    @MessageMapping("/game/{roomCode}/skip")
+    public void skip(@DestinationVariable String roomCode, Principal principal) {
+        gameService.skipQuestion(roomCode, userIdOf(principal));
+    }
+
     @MessageMapping("/game/{roomCode}/next")
     public void next(@DestinationVariable String roomCode, Principal principal) {
         gameService.nextQuestion(roomCode, userIdOf(principal));

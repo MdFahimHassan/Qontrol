@@ -19,5 +19,6 @@ public class QuizResponse {
     private Long createdById;
     private String createdByUsername;
     private LocalDateTime createdAt;
+    private Boolean isPublic;
     private List<QuestionResponse> questions;
 }

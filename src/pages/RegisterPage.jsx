@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { authService } from '../services/authService';
+import { useServerStatus } from '../services/serverStatus';
+import { useAuth } from '../hooks/useAuth';
+import { describeError } from '../utils/errors';
 import DoodleBackground from '../components/common/DoodleBackground';
 import CursorTrail from '../components/common/CursorTrail';
+import ServerWakeNotice from '../components/common/ServerWakeNotice';
 import Input from '../components/common/Input';
 import Button from '../components/common/Button';
 
@@ -13,7 +17,9 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const { login } = useAuth();
   const navigate = useNavigate();
+  const serverStatus = useServerStatus();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -21,14 +27,28 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      await authService.register({ username, email, password });
-      navigate('/login');
+      const data = await authService.register({
+        username: username.trim(),
+        email: email.trim(),
+        password,
+      });
+      // The backend answers with the same { token, id, username, email } as login,
+      // so a new host goes straight to their dashboard instead of typing it all again.
+      const { token, ...user } = data || {};
+      if (token) {
+        login(token, user);
+        navigate('/dashboard');
+      } else {
+        navigate('/login');
+      }
     } catch (err) {
-      setError(err.response?.data?.message || 'Registration failed. Try again.');
+      setError(describeError(err, 'Registration failed. Try again.'));
     } finally {
       setLoading(false);
     }
   };
+
+  const waiting = loading && serverStatus !== 'ready';
 
   return (
     <div className="relative flex items-center justify-center min-h-screen px-4 bg-pitch overflow-hidden">
@@ -39,8 +59,13 @@ export default function RegisterPage() {
           CREATE HOST ACCOUNT
         </h2>
 
+        <ServerWakeNotice className="mb-4" />
+
         {error && (
-          <div className="p-3 mb-4 text-sm text-coral bg-coral/10 border border-coral/30 rounded-lg">
+          <div
+            role="alert"
+            className="p-3 mb-4 text-sm text-coral bg-coral/10 border border-coral/30 rounded-lg"
+          >
             {error}
           </div>
         )}
@@ -49,6 +74,9 @@ export default function RegisterPage() {
           <Input
             label="Username"
             required
+            minLength={3}
+            maxLength={50}
+            autoComplete="username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="quizmaster"
@@ -58,6 +86,8 @@ export default function RegisterPage() {
             label="Email"
             type="email"
             required
+            maxLength={255}
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="host@example.com"
@@ -67,13 +97,16 @@ export default function RegisterPage() {
             label="Password"
             type="password"
             required
+            minLength={6}
+            maxLength={72}
+            autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
           />
 
           <Button type="submit" loading={loading} className="w-full">
-            {loading ? 'CREATING ACCOUNT…' : 'REGISTER'}
+            {waiting ? 'WAKING SERVER…' : loading ? 'CREATING ACCOUNT…' : 'REGISTER'}
           </Button>
         </form>
 

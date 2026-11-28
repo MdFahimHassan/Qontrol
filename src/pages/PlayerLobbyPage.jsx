@@ -3,6 +3,7 @@ import { useRoomSession } from '../hooks/useGameSocket';
 import Navbar from '../components/layout/Navbar';
 import PageContainer from '../components/layout/PageContainer';
 import PlayerList from '../components/game/PlayerList';
+import TeamBadge from '../components/game/TeamBadge';
 import FlapText from '../components/game/FlapText';
 import RoomLoading from '../components/game/RoomLoading';
 import Button from '../components/common/Button';
@@ -34,6 +35,12 @@ export default function PlayerLobbyPage() {
         <p className="font-doodle text-xl text-chalk-dim mt-2">
           {game.quizTitle ? `${game.quizTitle} starts when the host is ready.` : 'Waiting for the host to start.'}
         </p>
+
+        {game.me?.teamIndex != null && (
+          <p className="mt-4 font-doodle text-2xl">
+            You're on <TeamBadge teamIndex={game.me.teamIndex} showName />
+          </p>
+        )}
 
         <div className="mt-8 flex items-center gap-3">
           <FlapText value={game.playerCount} size="md" tone="amber" />

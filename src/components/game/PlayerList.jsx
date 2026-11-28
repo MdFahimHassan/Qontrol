@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import TeamBadge from './TeamBadge';
 
 // Lobby roster. Chips pop in as people join. Pass `onKick` (host only) to get
 // a remove button on each chip.
@@ -24,6 +25,7 @@ export default function PlayerList({ players, meId, onKick, emptyText = 'Waiting
                 onKick ? 'pr-2' : 'pr-4'
               } ${mine ? 'border-amber text-amber bg-amber/10' : 'border-turf-light bg-turf text-chalk'}`}
             >
+              <TeamBadge teamIndex={p.teamIndex} />
               <span className="max-w-[10rem] truncate">{p.nickname}</span>
               {onKick && (
                 <button

@@ -69,6 +69,45 @@ ALREADY_ANSWERED, INVALID_OPTION, INVALID_MESSAGE`
 `points = base × (1 − (elapsed / timeLimit) / 2)` → full points if instant, half points at the buzzer, 0 if wrong.
 Computed on the server from its own clock. Scores are applied at reveal, not when the answer is received.
 
+## Question types
+Every question has a `type`: `MULTIPLE_CHOICE` (2-6 options), `TRUE_FALSE` (exactly 2 options) or `TYPE_ANSWER`.
+* `QUESTION` data carries `type`. For `TYPE_ANSWER` its `options` list is **empty**: the stored options are the
+  accepted answers and are never sent before the reveal.
+* Answer messages (`/app/game/{code}/answer`): choice questions send `{ questionIndex, optionIndex }`;
+  type-the-answer sends `{ questionIndex, text }` (max 100 chars). Matching ignores case, accents, extra spaces and
+  punctuation at the ends.
+* `REVEAL` data now also has `type`, `correctAnswers` (accepted answers, `TYPE_ANSWER` only), `answeredCount`,
+  `correctCount`. For `TYPE_ANSWER`, `correctOptionIndex` is `-1` and `optionCounts` is `[]`.
+* `sync` also returns `answeredText` (what the player typed).
+* New error codes: `INVALID_ANSWER` (blank / too long), `PAUSED`.
+
+## Host controls (`/app/game/{code}/...`)
+| destination | effect |
+|---|---|
+| `pause` | During a question: freezes the clock and blocks answers. Broadcasts `PAUSED` `{ questionIndex, remainingMs }`. Idempotent. |
+| `resume` | Restarts the clock with the time that was left. Re-broadcasts `QUESTION` (same `questionIndex`, new `startedAtMs`/`endsAtMs`). Idempotent. |
+| `skip` | During a question (paused or not): discards it, nobody scores, moves on (or finishes after the last question). |
+
+`reveal` still works while paused. The auto-reveal timer does not run while paused.
+
+## Post-game analytics
+`FINISHED` data now has `questionStats`: one `{ questionIndex, text, type, skipped, answered, correct, totalPlayers,
+avgResponseMs, correctAnswer }` per question. Aggregates only, no player names.
+
+## Team mode
+`POST /api/games` takes an optional `teamCount` (2-4; anything else = solo play). The response echoes `teamCount`.
+* Players are auto-assigned to the smallest team when they join and keep it on reconnect (`JoinAck.teamIndex`,
+  `PlayerInfo.teamIndex`, `LeaderboardEntry.teamIndex`; all `null` in solo games). `LOBBY_UPDATE` has `teamCount`.
+* `REVEAL` and `FINISHED` carry `teams`: `[{ rank, teamIndex, score, gained, memberCount }]`, ranked by the
+  **average** score of a team's players (so a team with one extra player has no edge). Empty in solo games.
+
+## Public library (REST)
+| route | |
+|---|---|
+| `GET /api/quizzes/public?search=&page=0&size=12` | `{ items: [{ id, title, description, authorUsername, questionCount, createdAt }], page, totalPages, totalItems }`. Summaries only: never questions or answers. `size` is capped at 24. |
+| `PATCH /api/quizzes/{id}/visibility` | body `{ "isPublic": true }`, owner only |
+| `POST /api/quizzes/{id}/copy` | copies a public (or your own) quiz into your account as a private quiz. 404 for someone else's private quiz. Max 100 quizzes per user. |
+
 ## Known limits (v1)
 * State is in memory: restarting the backend drops live games (Redis is the planned fix — everything goes through `GameRegistry`).
 * Single backend instance only (the simple in-memory STOMP broker is not clustered).

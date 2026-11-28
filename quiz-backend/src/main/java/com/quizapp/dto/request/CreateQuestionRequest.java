@@ -1,5 +1,6 @@
 package com.quizapp.dto.request;
 
+import com.quizapp.entity.QuestionType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -40,8 +41,13 @@ public class CreateQuestionRequest {
     @Max(value = 100000, message = "Points can be at most 100000")
     private Integer points = 1000;
 
+    /** Omitted by older clients: treated as MULTIPLE_CHOICE. */
+    private QuestionType type;
+
+    // Multiple choice needs 2-6, true/false exactly 2, type-the-answer 1-6 accepted answers.
+    // QuizService checks the per-type minimum; this only bounds the list.
     @Valid
     @NotEmpty(message = "Question must have at least one option")
-    @Size(min = 2, max = 6, message = "Each question needs between 2 and 6 options")
+    @Size(max = 6, message = "A question can have at most 6 options")
     private List<CreateOptionRequest> options;
 }

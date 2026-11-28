@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { quizService } from '../services/quizService';
-import QuestionEditor from '../components/quiz-builder/QuestionEditor';
+import QuestionEditor, { IMAGE_URL_PATTERN } from '../components/quiz-builder/QuestionEditor';
+import { newQuestion, questionProblem, typeOf } from '../utils/questionTypes';
+import { describeError } from '../utils/errors';
 import DoodleBackground from '../components/common/DoodleBackground';
 import CursorTrail from '../components/common/CursorTrail';
 import Input from '../components/common/Input';
@@ -31,20 +33,7 @@ export default function QuizBuilderPage() {
   }, [id]);
 
   const handleAddQuestion = () => {
-    setQuestions([
-      ...questions,
-      {
-        questionText: '',
-        timeLimitSeconds: 20,
-        points: 1000,
-        options: [
-          { optionText: '', isCorrect: false },
-          { optionText: '', isCorrect: false },
-          { optionText: '', isCorrect: false },
-          { optionText: '', isCorrect: false },
-        ],
-      },
-    ]);
+    setQuestions([...questions, newQuestion()]);
   };
 
   const handleQuestionChange = (index, field, value) => {
@@ -67,20 +56,24 @@ export default function QuizBuilderPage() {
     }
 
     for (let i = 0; i < questions.length; i++) {
-      const q = questions[i];
-      if (!q.questionText.trim()) {
-        setError(`Question ${i + 1} needs some text.`);
-        return;
-      }
-      const correctCount = q.options.filter((o) => o.isCorrect).length;
-      if (correctCount !== 1) {
-        setError(`Question ${i + 1} needs exactly one correct answer selected.`);
+      const problem = questionProblem(questions[i], i + 1, IMAGE_URL_PATTERN);
+      if (problem) {
+        setError(problem);
         return;
       }
     }
 
     setLoading(true);
-    const quizPayload = { title, description, questions };
+    // Send no image at all rather than an empty string when the field was left blank.
+    const quizPayload = {
+      title,
+      description,
+      questions: questions.map((q) => ({
+        ...q,
+        type: typeOf(q),
+        imageUrl: (q.imageUrl || '').trim() || null,
+      })),
+    };
 
     try {
       if (id) {
@@ -90,7 +83,7 @@ export default function QuizBuilderPage() {
       }
       navigate('/dashboard');
     } catch (err) {
-      setError('Error saving quiz. Check backend logs.');
+      setError(describeError(err, 'Error saving quiz. Please try again.'));
     } finally {
       setLoading(false);
     }

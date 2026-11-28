@@ -13,13 +13,15 @@ export const initialGameState = {
   quizTitle: '',
   players: [], // lobby list
   playerCount: 0,
+  teamCount: 0, // 0 = solo play, 2-4 = team mode
 
   question: null, // current QUESTION payload
+  paused: null, // { remainingMs } while the host has the clock frozen
   answerCount: null, // { questionIndex, answered, totalPlayers }
   reveal: null, // REVEAL payload
   finished: null, // FINISHED payload
 
-  myChoice: null, // { optionIndex, acked }
+  myChoice: null, // { optionIndex, text, acked } (text for type-the-answer, optionIndex otherwise)
   myResult: null, // private AnswerResult for the revealed question
   myScore: 0, // running total, kept across questions
   myRank: null,
@@ -36,6 +38,7 @@ function orderOf(event) {
     case 'LOBBY_UPDATE':
       return 0;
     case 'QUESTION':
+    case 'PAUSED': // same slot as its question: a pause freezes that question
       return event.data.questionIndex * 2 + 1;
     case 'REVEAL':
       return event.data.questionIndex * 2 + 2;
@@ -72,6 +75,7 @@ function applyEvent(state, event, serverNowMs) {
         quizTitle: data.quizTitle,
         players: data.players,
         playerCount: data.players.length,
+        teamCount: data.teamCount ?? 0,
       };
 
     case 'QUESTION': {
@@ -82,6 +86,7 @@ function applyEvent(state, event, serverNowMs) {
         order,
         question: data,
         reveal: null,
+        paused: null, // a QUESTION event also means "running" (it is re-sent when the host resumes)
         answerCount: same
           ? state.answerCount
           : { questionIndex: data.questionIndex, answered: 0, totalPlayers: state.playerCount },
@@ -91,8 +96,11 @@ function applyEvent(state, event, serverNowMs) {
       };
     }
 
+    case 'PAUSED':
+      return { ...state, phase: 'QUESTION', order, paused: { remainingMs: data.remainingMs } };
+
     case 'REVEAL':
-      return { ...state, phase: 'REVEAL', order, reveal: data };
+      return { ...state, phase: 'REVEAL', order, reveal: data, paused: null };
 
     case 'FINISHED':
       return {
@@ -142,14 +150,21 @@ export function gameReducer(state, action) {
           next = { ...next, myResult: sync.lastResult };
         }
       }
-      if (sync.answeredOption != null && (next.phase === 'QUESTION' || next.phase === 'REVEAL')) {
-        next = { ...next, myChoice: { optionIndex: sync.answeredOption, acked: true } };
+      const answered = sync.answeredOption != null || sync.answeredText != null;
+      if (answered && (next.phase === 'QUESTION' || next.phase === 'REVEAL')) {
+        next = {
+          ...next,
+          myChoice: { optionIndex: sync.answeredOption ?? null, text: sync.answeredText ?? null, acked: true },
+        };
       }
       return next;
     }
 
     case 'MY_ANSWER':
-      return { ...state, myChoice: { optionIndex: action.optionIndex, acked: false } };
+      return {
+        ...state,
+        myChoice: { optionIndex: action.optionIndex ?? null, text: action.text ?? null, acked: false },
+      };
 
     case 'ANSWER_ACK':
       if (state.myChoice && state.question && action.ack.questionIndex === state.question.questionIndex) {

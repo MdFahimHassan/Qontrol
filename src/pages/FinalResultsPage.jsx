@@ -7,6 +7,8 @@ import Navbar from '../components/layout/Navbar';
 import PageContainer from '../components/layout/PageContainer';
 import Podium from '../components/game/Podium';
 import Leaderboard from '../components/game/Leaderboard';
+import TeamBoard from '../components/game/TeamBoard';
+import QuestionBreakdown from '../components/game/QuestionBreakdown';
 import Confetti from '../components/game/Confetti';
 import RoomLoading from '../components/game/RoomLoading';
 import Button from '../components/common/Button';
@@ -25,7 +27,9 @@ export default function FinalResultsPage() {
 
   if (!game.ready || !game.finished) return <RoomLoading message="Counting the final scores…" />;
 
-  const { leaderboard, totalQuestions, quizTitle } = game.finished;
+  const { leaderboard, totalQuestions, quizTitle, teams = [], questionStats = [] } = game.finished;
+  const teamMode = teams.length >= 2;
+  const meTeam = game.me?.teamIndex ?? null;
   const meId = game.me?.playerId;
   const mine = leaderboard.find((e) => e.playerId === meId);
   const celebrate = role === 'HOST' || (mine && mine.rank <= 3);
@@ -46,6 +50,16 @@ export default function FinalResultsPage() {
           )}
         </div>
 
+        {teamMode && (
+          <section className="mb-12 max-w-xl mx-auto" aria-labelledby="teams-title">
+            <h2 id="teams-title" className="font-display font-bold text-xl mb-4">
+              Team standings
+            </h2>
+            <TeamBoard teams={teams} meTeam={meTeam} />
+          </section>
+        )}
+
+        {teamMode && <h2 className="font-display font-bold text-xl mb-6 text-center">Top players</h2>}
         <Podium entries={leaderboard} meId={meId} />
 
         {leaderboard.length > 3 && (
@@ -53,6 +67,12 @@ export default function FinalResultsPage() {
             <h2 className="font-display font-bold text-xl mb-4">Everyone else</h2>
             <Leaderboard entries={leaderboard.slice(3)} meId={meId} />
           </section>
+        )}
+
+        {role === 'HOST' && questionStats.length > 0 && (
+          <div className="mt-14">
+            <QuestionBreakdown stats={questionStats} />
+          </div>
         )}
 
         <div className="mt-12 flex justify-center">

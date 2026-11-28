@@ -25,6 +25,24 @@ export const quizService = {
     return response.data;
   },
 
+  // Public library: summaries only -> { items, page, totalPages, totalItems }
+  getPublicQuizzes: async ({ search = '', page = 0, size = 12 } = {}) => {
+    const response = await api.get('/api/quizzes/public', { params: { search, page, size } });
+    return response.data;
+  },
+
+  // Publish a quiz to the library, or take it back down (owner only)
+  setVisibility: async (id, isPublic) => {
+    const response = await api.patch(`/api/quizzes/${id}/visibility`, { isPublic });
+    return response.data;
+  },
+
+  // Copy a public quiz into my account as a private one
+  copyQuiz: async (id) => {
+    const response = await api.post(`/api/quizzes/${id}/copy`);
+    return response.data;
+  },
+
   // Delete quiz
   deleteQuiz: async (id) => {
     const response = await api.delete(`/api/quizzes/${id}`);

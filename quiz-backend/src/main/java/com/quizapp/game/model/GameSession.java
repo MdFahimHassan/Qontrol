@@ -2,6 +2,7 @@ package com.quizapp.game.model;
 
 import com.quizapp.game.GameDtos.GameEvent;
 import com.quizapp.game.GameDtos.QuestionData;
+import com.quizapp.game.GameDtos.QuestionStats;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -23,14 +24,20 @@ public class GameSession {
     private final Long quizId;
     private final String quizTitle;
     private final List<GameQuestion> questions;
+    /** 0 = everyone plays solo; 2-4 = team mode. */
+    private final int teamCount;
 
     private final Map<String, Player> players = new LinkedHashMap<>();
     private final Map<String, PlayerAnswer> currentAnswers = new HashMap<>();
+    /** One entry per finished (or skipped) question, for the post-game breakdown. */
+    private final List<QuestionStats> questionStats = new ArrayList<>();
 
     private GameState state = GameState.LOBBY;
     private int currentQuestionIndex = -1;
     private long questionStartedAtMs;
     private long questionEndsAtMs;
+    private boolean paused;
+    private long pausedRemainingMs;
     private ScheduledFuture<?> timer;
     private GameEvent lastEvent;
     private QuestionData lastQuestion;
@@ -38,6 +45,12 @@ public class GameSession {
 
     public GameSession(String roomCode, Long hostUserId, Long quizId, String quizTitle,
                        List<GameQuestion> questions) {
+        this(roomCode, hostUserId, quizId, quizTitle, questions, 0);
+    }
+
+    public GameSession(String roomCode, Long hostUserId, Long quizId, String quizTitle,
+                       List<GameQuestion> questions, int teamCount) {
+        this.teamCount = teamCount;
         this.roomCode = roomCode;
         this.hostUserId = hostUserId;
         this.quizId = quizId;
@@ -51,6 +64,8 @@ public class GameSession {
     public Long getQuizId() { return quizId; }
     public String getQuizTitle() { return quizTitle; }
     public List<GameQuestion> getQuestions() { return questions; }
+    public int getTeamCount() { return teamCount; }
+    public boolean isTeamMode() { return teamCount >= 2; }
 
     // ----- state machine -----
     public GameState getState() { return state; }
@@ -74,7 +89,32 @@ public class GameSession {
         this.questionStartedAtMs = startedAtMs;
         this.questionEndsAtMs = endsAtMs;
         this.currentAnswers.clear();
+        this.paused = false;
+        this.pausedRemainingMs = 0;
     }
+
+    // ----- pause (host froze the clock on the open question) -----
+    public boolean isPaused() { return paused; }
+    public long getPausedRemainingMs() { return pausedRemainingMs; }
+
+    public void pause(long remainingMs) {
+        this.paused = true;
+        this.pausedRemainingMs = remainingMs;
+    }
+
+    public void clearPause() {
+        this.paused = false;
+        this.pausedRemainingMs = 0;
+    }
+
+    /** Continue the open question with a fresh clock that excludes the time spent paused. */
+    public void resumeQuestion(long startedAtMs, long endsAtMs) {
+        this.questionStartedAtMs = startedAtMs;
+        this.questionEndsAtMs = endsAtMs;
+        clearPause();
+    }
+
+    public List<QuestionStats> getQuestionStats() { return questionStats; }
 
     // ----- timer -----
     public void setTimer(ScheduledFuture<?> timer) {
@@ -121,6 +161,16 @@ public class GameSession {
             if (p.getNickname().equalsIgnoreCase(nickname)) return true;
         }
         return false;
+    }
+
+    /** How many players are on each team (index = team number). */
+    public int[] teamMemberCounts() {
+        int[] counts = new int[Math.max(teamCount, 0)];
+        for (Player p : players.values()) {
+            Integer team = p.getTeamIndex();
+            if (team != null && team >= 0 && team < counts.length) counts[team]++;
+        }
+        return counts;
     }
 
     public int connectedPlayerCount() {

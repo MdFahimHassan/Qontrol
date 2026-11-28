@@ -40,7 +40,7 @@ public class GameRestController {
         }
         User host = principal.getUser();
         QuizResponse quiz = quizService.getOwnedQuiz(request.quizId(), host);
-        return ResponseEntity.status(HttpStatus.CREATED).body(gameService.createGame(quiz, host));
+        return ResponseEntity.status(HttpStatus.CREATED).body(gameService.createGame(quiz, host, request.teamCount()));
     }
 
     /** Public: lets the join screen check a room code before opening a socket. */

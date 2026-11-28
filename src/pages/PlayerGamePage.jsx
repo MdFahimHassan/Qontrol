@@ -5,12 +5,18 @@ import { useRoomSession } from '../hooks/useGameSocket';
 import { useCountdown } from '../hooks/useCountdown';
 import { play } from '../utils/sound';
 import { formatScore, ordinal, pointsAvailable } from '../utils/scoring';
+import { TYPE_ANSWER } from '../utils/questionTypes';
 import Navbar from '../components/layout/Navbar';
 import PageContainer from '../components/layout/PageContainer';
 import QuestionCard from '../components/game/QuestionCard';
 import AnswerButton from '../components/game/AnswerButton';
 import CountdownRing from '../components/game/CountdownRing';
 import Leaderboard from '../components/game/Leaderboard';
+import TeamBoard from '../components/game/TeamBoard';
+import TeamBadge from '../components/game/TeamBadge';
+import TypeAnswerForm from '../components/game/TypeAnswerForm';
+import TypedReveal from '../components/game/TypedReveal';
+import PausedBanner from '../components/game/PausedBanner';
 import FlapText from '../components/game/FlapText';
 import GameError from '../components/game/GameError';
 import RoomLoading from '../components/game/RoomLoading';
@@ -31,7 +37,7 @@ function tileState(index, correctIndex, choice) {
 export default function PlayerGamePage() {
   const { roomCode } = useParams();
   const game = useRoomSession('PLAYER', roomCode);
-  const { phase, question, reveal, myChoice, myResult, myScore, clockOffset, answerCount } = game;
+  const { phase, question, reveal, myChoice, myResult, myScore, clockOffset, answerCount, paused } = game;
 
   const questionIndex = question?.questionIndex;
   useEffect(() => {
@@ -48,7 +54,13 @@ export default function PlayerGamePage() {
     play('tap');
     game.submitAnswer(index);
   };
+  const sendTyped = (text) => {
+    play('tap');
+    game.submitTextAnswer(text);
+  };
 
+  const typed = question.type === TYPE_ANSWER;
+  const teamMode = game.teamCount >= 2;
   const revealing = phase === 'REVEAL' && reveal;
   const totalPlayers = answerCount?.totalPlayers || game.playerCount;
 
@@ -57,7 +69,10 @@ export default function PlayerGamePage() {
       <Navbar roomCode={roomCode} connection={game.connection} />
       <PageContainer width="md" className="space-y-5">
         <div className="flex items-center justify-between gap-3">
-          <span className="font-display font-bold text-chalk truncate">{game.me?.nickname}</span>
+          <span className="font-display font-bold text-chalk truncate">
+            <TeamBadge teamIndex={game.me?.teamIndex} className="mr-2 align-middle" />
+            {game.me?.nickname}
+          </span>
           <FlapText value={formatScore(myScore)} size="sm" tone="amber" />
         </div>
 
@@ -65,6 +80,7 @@ export default function PlayerGamePage() {
 
         {!revealing ? (
           <>
+            {paused && <PausedBanner>The host paused the game. Hang tight.</PausedBanner>}
             <div className="flex items-start gap-4">
               <QuestionCard question={question} className="flex-1" />
               <CountdownRing
@@ -72,6 +88,7 @@ export default function PlayerGamePage() {
                 offsetMs={clockOffset}
                 totalSeconds={question.timeLimitSeconds}
                 size={72}
+                frozenMs={paused ? paused.remainingMs : null}
               />
             </div>
 
@@ -80,22 +97,31 @@ export default function PlayerGamePage() {
                 Answer locked in.{' '}
                 {answerCount ? `${answerCount.answered} of ${totalPlayers} have answered.` : ''}
               </p>
-            ) : (
+            ) : paused ? null : (
               <PointsOnOffer question={question} offsetMs={clockOffset} />
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {question.options.map((o) => (
-                <AnswerButton
-                  key={o.index}
-                  index={o.index}
-                  text={o.text}
-                  state={myChoice ? (myChoice.optionIndex === o.index ? 'selected' : 'dimmed') : 'idle'}
-                  disabled={!!myChoice}
-                  onClick={() => pick(o.index)}
-                />
-              ))}
-            </div>
+            {typed ? (
+              <TypeAnswerForm
+                key={question.questionIndex}
+                onSubmit={sendTyped}
+                disabled={!!paused}
+                submittedText={myChoice ? myChoice.text ?? '' : null}
+              />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {question.options.map((o) => (
+                  <AnswerButton
+                    key={o.index}
+                    index={o.index}
+                    text={o.text}
+                    state={myChoice ? (myChoice.optionIndex === o.index ? 'selected' : 'dimmed') : 'idle'}
+                    disabled={!!myChoice || !!paused}
+                    onClick={() => pick(o.index)}
+                  />
+                ))}
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -128,16 +154,31 @@ export default function PlayerGamePage() {
               )}
             </motion.section>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {question.options.map((o) => (
-                <AnswerButton
-                  key={o.index}
-                  index={o.index}
-                  text={o.text}
-                  state={tileState(o.index, reveal.correctOptionIndex, myChoice)}
-                />
-              ))}
-            </div>
+            {typed ? (
+              <TypedReveal
+                reveal={reveal}
+                totalPlayers={totalPlayers}
+                typedText={myChoice?.text ?? null}
+              />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {question.options.map((o) => (
+                  <AnswerButton
+                    key={o.index}
+                    index={o.index}
+                    text={o.text}
+                    state={tileState(o.index, reveal.correctOptionIndex, myChoice)}
+                  />
+                ))}
+              </div>
+            )}
+
+            {teamMode && (
+              <div>
+                <h2 className="font-display font-bold text-lg mb-3">Teams</h2>
+                <TeamBoard teams={reveal.teams} meTeam={game.me?.teamIndex ?? null} />
+              </div>
+            )}
 
             <div>
               <h2 className="font-display font-bold text-lg mb-3">Leaderboard</h2>
