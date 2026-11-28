@@ -60,8 +60,9 @@ public class GameSocketController {
     // ---------- anyone ----------
 
     @MessageMapping("/game/{roomCode}/sync")
-    public void sync(@DestinationVariable String roomCode, Principal principal) {
-        gameService.sync(roomCode, principal.getName(), userIdOf(principal));
+    public void sync(@DestinationVariable String roomCode, Principal principal,
+                     SimpMessageHeaderAccessor headers) {
+        gameService.sync(roomCode, principal.getName(), userIdOf(principal), headers.getSessionId());
     }
 
     // ---------- host ----------

@@ -44,6 +44,7 @@ State flow: `LOBBY → QUESTION → REVEAL → (QUESTION → REVEAL)* → FINISH
 | `ANSWER_COUNT` | `{ questionIndex, answered, totalPlayers }` |
 | `REVEAL` | `{ questionIndex, correctOptionIndex, optionCounts:[n…], leaderboard:[top 5], last }` |
 | `FINISHED` | `{ quizTitle, totalQuestions, leaderboard:[all players] }` |
+| `HOST_STATUS` | `{ connected }` — the host's connection dropped (`false`) or came back (`true`). Not part of the game timeline: it never replaces the current screen, it only toggles a "host is away" notice |
 | `CANCELLED` | `{ reason }` |
 
 Leaderboard entry: `{ rank, playerId, nickname, score, gained, correctCount }` (ties share a rank).
@@ -57,7 +58,7 @@ The server owns the real clock and auto-reveals ~0.5 s after `endsAtMs`.
 | `join` | `{ roomCode, playerId, reconnectToken, nickname }` — **store `reconnectToken`** (sessionStorage) |
 | `answer-ack` | `{ questionIndex }` — "answer received" (does not say if it was right) |
 | `answer-result` | `{ questionIndex, answered, correct, pointsAwarded, totalScore, rank }` — sent at reveal |
-| `sync` | `{ role: HOST\|PLAYER\|SPECTATOR, me, event, lastResult, answeredOption, question, serverNowMs }` — `event` is the latest broadcast; `question` is the question on screen (so a refresh during REVEAL can redraw it); `answeredOption` is the option this player picked, during QUESTION and REVEAL |
+| `sync` | `{ role: HOST\|PLAYER\|SPECTATOR, hostConnected, me, event, lastResult, answeredOption, question, serverNowMs }` — `event` is the latest broadcast; `question` is the question on screen (so a refresh during REVEAL can redraw it); `answeredOption` is the option this player picked, during QUESTION and REVEAL |
 | `kicked` | `{ code, message }` |
 | `errors` | `{ code, message }` |
 
@@ -110,7 +111,7 @@ avgResponseMs, correctAnswer }` per question. Aggregates only, no player names.
 
 ## Known limits (v1)
 * With `GAME_STORE=memory` (default) state is in memory: restarting the backend drops live games, and only a single backend instance can run. `GAME_STORE=redis` lifts both limits (see below).
-* If the host disconnects mid-game the game pauses at the next reveal until they reconnect and `sync`.
+* If the host disconnects mid-game, players get `HOST_STATUS {connected:false}`. A running question still closes on time, but the game waits at the next reveal until the host reconnects and `sync`s (players then get `HOST_STATUS {connected:true}`). If the host is gone for more than 10 minutes the room is closed with `CANCELLED`.
 
 ## Where the game lives (server side)
 

@@ -54,6 +54,8 @@ public final class GameDtos {
     public record AnswerCountData(int questionIndex, int answered, int totalPlayers) implements Serializable {}
     /** The host paused the open question; the clock is frozen with this much time left. */
     public record PausedData(int questionIndex, long remainingMs) implements Serializable {}
+    /** Sent when the host's connection drops or comes back. */
+    public record HostStatusData(boolean connected) implements Serializable {}
 
     public record LeaderboardEntry(int rank, String playerId, String nickname,
                                    int score, int gained, int correctCount, Integer teamIndex) implements Serializable {}
@@ -85,6 +87,6 @@ public final class GameDtos {
                                int pointsAwarded, int totalScore, int rank) implements Serializable {}
     public record SyncData(String role, JoinAck me, GameEvent event, AnswerResult lastResult,
                            Integer answeredOption, String answeredText, QuestionData question,
-                           long serverNowMs) implements Serializable {}
+                           long serverNowMs, boolean hostConnected) implements Serializable {}
     public record ErrorEvent(String code, String message) implements Serializable {}
 }

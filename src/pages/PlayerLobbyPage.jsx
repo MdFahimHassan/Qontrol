@@ -5,6 +5,7 @@ import PageContainer from '../components/layout/PageContainer';
 import PlayerList from '../components/game/PlayerList';
 import TeamBadge from '../components/game/TeamBadge';
 import FlapText from '../components/game/FlapText';
+import HostAwayBanner from '../components/game/HostAwayBanner';
 import RoomLoading from '../components/game/RoomLoading';
 import Button from '../components/common/Button';
 
@@ -22,6 +23,7 @@ export default function PlayerLobbyPage() {
     <div className="min-h-[100dvh] flex flex-col bg-pitch text-chalk">
       <Navbar roomCode={roomCode} connection={game.connection} />
       <PageContainer width="sm" center doodles>
+        {!game.hostConnected && <HostAwayBanner className="mb-6 w-full text-left" />}
         <img
           src="/doodles/hello_bubble.gif"
           alt=""

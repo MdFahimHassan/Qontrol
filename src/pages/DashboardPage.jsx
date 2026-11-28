@@ -29,7 +29,7 @@ export default function DashboardPage() {
     try {
       const data = await quizService.getMyQuizzes();
       setQuizzes(data);
-    } catch (err) {
+    } catch {
       setError('Failed to load quizzes.');
     } finally {
       setLoading(false);
@@ -75,7 +75,7 @@ export default function DashboardPage() {
     try {
       await quizService.deleteQuiz(id);
       setQuizzes((prev) => prev.filter((q) => q.id !== id));
-    } catch (err) {
+    } catch {
       setError('Failed to delete quiz.');
     }
   };

@@ -35,4 +35,19 @@ describe('gameReducer: milestone 5', () => {
     const s = gameReducer(start(), { type: 'EVENT', event: { type: 'LOBBY_UPDATE', data: { quizTitle: 'T', players: [], playerCount: 0, teamCount: 3 } } });
     expect(s.teamCount).toBe(3);
   });
+
+  it('tracks the host dropping and coming back, and learns it from a sync', () => {
+    let s = start();
+    expect(s.hostConnected).toBe(true);
+    s = gameReducer(s, { type: 'EVENT', event: { type: 'HOST_STATUS', data: { connected: false } } });
+    expect(s.hostConnected).toBe(false);
+    // a status message never disturbs where the game is
+    expect(s.phase).toBeNull();
+    s = gameReducer(s, { type: 'EVENT', event: { type: 'HOST_STATUS', data: { connected: true } } });
+    expect(s.hostConnected).toBe(true);
+    s = gameReducer(start(), { type: 'SYNC', sync: { role: 'PLAYER', event: null, hostConnected: false, serverNowMs: 1 } });
+    expect(s.hostConnected).toBe(false);
+    s = gameReducer(s, { type: 'SYNC', sync: { role: 'PLAYER', event: null, serverNowMs: 2 } });
+    expect(s.hostConnected).toBe(true); // older servers do not send the field
+  });
 });

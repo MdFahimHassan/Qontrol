@@ -1,21 +1,25 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { useAuth } from './hooks/useAuth';
 import { GameSocketProvider } from './context/GameSocketContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import RoomLoading from './components/game/RoomLoading';
 
-import LandingPage from './pages/LandingPage';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import DashboardPage from './pages/DashboardPage';
-import QuizBuilderPage from './pages/QuizBuilderPage';
-import LibraryPage from './pages/LibraryPage';
-import JoinGamePage from './pages/JoinGamePage';
-import PlayerLobbyPage from './pages/PlayerLobbyPage';
-import PlayerGamePage from './pages/PlayerGamePage';
-import HostLobbyPage from './pages/HostLobbyPage';
-import HostGamePage from './pages/HostGamePage';
-import FinalResultsPage from './pages/FinalResultsPage';
+// Every page is its own chunk, loaded when first visited, so a player opening /join does not
+// download the quiz builder, the host screens and so on.
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const QuizBuilderPage = lazy(() => import('./pages/QuizBuilderPage'));
+const LibraryPage = lazy(() => import('./pages/LibraryPage'));
+const JoinGamePage = lazy(() => import('./pages/JoinGamePage'));
+const PlayerLobbyPage = lazy(() => import('./pages/PlayerLobbyPage'));
+const PlayerGamePage = lazy(() => import('./pages/PlayerGamePage'));
+const HostLobbyPage = lazy(() => import('./pages/HostLobbyPage'));
+const HostGamePage = lazy(() => import('./pages/HostGamePage'));
+const FinalResultsPage = lazy(() => import('./pages/FinalResultsPage'));
 
 // Protected Route Component for Host Screens
 const ProtectedRoute = ({ children }) => {
@@ -30,6 +34,7 @@ function App({ socketFactory }) {
       <GameSocketProvider socketFactory={socketFactory}>
         <div className="min-h-screen bg-pitch text-chalk font-body">
           <ErrorBoundary>
+          <Suspense fallback={<RoomLoading message="Loading…" />}>
           <Routes>
             {/* Public Routes */}
             <Route path="/" element={<LandingPage />} />
@@ -104,6 +109,7 @@ function App({ socketFactory }) {
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
           </ErrorBoundary>
         </div>
       </GameSocketProvider>

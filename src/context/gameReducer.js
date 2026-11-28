@@ -26,6 +26,7 @@ export const initialGameState = {
   myScore: 0, // running total, kept across questions
   myRank: null,
 
+  hostConnected: true, // false while the host's connection is down (players only care)
   clockOffset: 0, // serverNow - clientNow (ms)
   error: null, // { code, message }
   fatal: false, // true = this session is dead, leave the page
@@ -55,6 +56,9 @@ function applyEvent(state, event, serverNowMs) {
   if (!event) return state;
 
   // Transient: not part of the ordered timeline.
+  if (event.type === 'HOST_STATUS') {
+    return { ...state, hostConnected: !!event.data.connected };
+  }
   if (event.type === 'ANSWER_COUNT') {
     if (state.question && event.data.questionIndex === state.question.questionIndex) {
       return { ...state, answerCount: event.data };
@@ -138,7 +142,7 @@ export function gameReducer(state, action) {
 
     case 'SYNC': {
       const sync = action.sync;
-      let next = { ...state, me: sync.me || state.me };
+      let next = { ...state, me: sync.me || state.me, hostConnected: sync.hostConnected ?? true };
       next = applyEvent(next, sync.event, sync.serverNowMs);
       // During REVEAL the event carries no question text; the server sends it alongside.
       if (sync.question && (!next.question || next.question.questionIndex !== sync.question.questionIndex)) {

@@ -15,6 +15,7 @@ import com.quizapp.game.GameDtos.ErrorEvent;
 import com.quizapp.game.GameDtos.FinishedData;
 import com.quizapp.game.GameDtos.GameEvent;
 import com.quizapp.game.GameDtos.GameStatusResponse;
+import com.quizapp.game.GameDtos.HostStatusData;
 import com.quizapp.game.GameDtos.JoinAck;
 import com.quizapp.game.GameDtos.JoinRequest;
 import com.quizapp.game.GameDtos.LeaderboardEntry;
@@ -78,6 +79,7 @@ public class GameService {
     public static final String QUESTION = "QUESTION";
     public static final String ANSWER_COUNT = "ANSWER_COUNT";
     public static final String PAUSED = "PAUSED";
+    public static final String HOST_STATUS = "HOST_STATUS";
     public static final String REVEAL = "REVEAL";
     public static final String FINISHED = "FINISHED";
     public static final String CANCELLED = "CANCELLED";
@@ -92,6 +94,8 @@ public class GameService {
     private static final long ANSWER_GRACE_MS = 500;
     private static final long IDLE_TIMEOUT_MS = TimeUnit.HOURS.toMillis(3);
     private static final long FINISHED_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(30);
+    /** A game whose host stays away this long is closed, so players are not left waiting forever. */
+    static final long HOST_AWAY_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(10);
 
     private final GameRegistry registry;
     private final SimpMessagingTemplate messaging;
@@ -506,9 +510,25 @@ public class GameService {
     // =====================================================================
 
     public void sync(String roomCode, String connId, Long userId) {
+        sync(roomCode, connId, userId, null);
+    }
+
+    /**
+     * hostSessionId is the STOMP session id of the caller. Hosts all share their username as
+     * principal name, so the session id is what tells one host browser tab from another.
+     */
+    public void sync(String roomCode, String connId, Long userId, String hostSessionId) {
         registry.run(roomCode, session -> {
             session.touch();
             boolean host = userId != null && userId.equals(session.getHostUserId());
+            if (host && hostSessionId != null) {
+                boolean wasAway = session.isHostAway();
+                session.hostArrived(hostSessionId);
+                registry.bind(hostSessionId, roomCode);
+                if (wasAway) {
+                    broadcast(session, new GameEvent(HOST_STATUS, new HostStatusData(true)));
+                }
+            }
             Player player = host ? null : session.findPlayerByConnection(connId);
             String role = host ? "HOST" : (player != null ? "PLAYER" : "SPECTATOR");
 
@@ -530,7 +550,8 @@ public class GameService {
                     answeredOption,
                     answeredText,
                     questionOnScreen ? session.getLastQuestion() : null,
-                    System.currentTimeMillis()));
+                    System.currentTimeMillis(),
+                    !session.isHostAway()));
         });
     }
 
@@ -544,6 +565,9 @@ public class GameService {
         if (user != null) {
             handleDisconnect(user.getName());
         }
+        if (event.getSessionId() != null) {
+            handleDisconnect(event.getSessionId()); // a host's tab is tracked by session id
+        }
     }
 
     void handleDisconnect(String connId) {
@@ -553,7 +577,15 @@ public class GameService {
         registry.runIfPresent(roomCode, session -> {
             Player player = session.findPlayerByConnection(connId);
             registry.unbind(connId);
-            if (player == null) return; // already replaced by a newer connection
+            if (player == null) {
+                // Not a player: was it the host's current tab? (An older tab that a newer one
+                // replaced no longer matches and is ignored.)
+                if (connId.equals(session.getHostSessionId()) && session.getState() != GameState.FINISHED) {
+                    session.hostLeft(System.currentTimeMillis());
+                    broadcast(session, new GameEvent(HOST_STATUS, new HostStatusData(false)));
+                }
+                return;
+            }
 
             if (session.getState() == GameState.LOBBY) {
                 session.removePlayer(player.getId());
@@ -777,7 +809,7 @@ public class GameService {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
 
-    private void cleanupStaleGames() {
+    void cleanupStaleGames() {
         try {
             long now = System.currentTimeMillis();
             for (String roomCode : registry.codes()) {
@@ -785,7 +817,16 @@ public class GameService {
                     long idle = now - session.getLastActivityMs();
                     boolean stale = idle > IDLE_TIMEOUT_MS
                             || (session.getState() == GameState.FINISHED && idle > FINISHED_TIMEOUT_MS);
-                    if (stale) {
+                    boolean hostGone = session.isHostAway() && session.getState() != GameState.FINISHED
+                            && now - session.getHostAwaySinceMs() > HOST_AWAY_TIMEOUT_MS;
+                    if (hostGone) {
+                        cancelTimer(roomCode);
+                        broadcast(session, new GameEvent(CANCELLED,
+                                new CancelledData("The host left the game and did not come back")));
+                        registry.remove(roomCode);
+                        log.info("Closed game {}: host away for over {} minutes", roomCode,
+                                TimeUnit.MILLISECONDS.toMinutes(HOST_AWAY_TIMEOUT_MS));
+                    } else if (stale) {
                         cancelTimer(roomCode);
                         registry.remove(roomCode);
                         log.info("Removed stale game {}", roomCode);

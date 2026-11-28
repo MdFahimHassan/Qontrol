@@ -25,7 +25,7 @@ import java.util.Map;
  */
 public class GameSession implements Serializable {
 
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 2L;
 
     private final String roomCode;
     private final Long hostUserId;
@@ -49,6 +49,10 @@ public class GameSession implements Serializable {
     private GameEvent lastEvent;
     private QuestionData lastQuestion;
     private volatile long lastActivityMs = System.currentTimeMillis();
+    /** STOMP session of the host's browser tab, so we notice when THAT tab goes away. */
+    private String hostSessionId;
+    /** When the host's connection dropped; 0 = the host is here (or has not connected yet). */
+    private long hostAwaySinceMs;
     /** Set when the game was removed during an operation, so it is not written back to Redis. */
     private transient boolean discarded;
 
@@ -128,6 +132,13 @@ public class GameSession implements Serializable {
     // ----- discarded (removed while an operation was running) -----
     public boolean isDiscarded() { return discarded; }
     public void discard() { this.discarded = true; }
+
+    // ----- host presence -----
+    public String getHostSessionId() { return hostSessionId; }
+    public boolean isHostAway() { return hostAwaySinceMs > 0; }
+    public long getHostAwaySinceMs() { return hostAwaySinceMs; }
+    public void hostArrived(String sessionId) { this.hostSessionId = sessionId; this.hostAwaySinceMs = 0; }
+    public void hostLeft(long nowMs) { this.hostSessionId = null; this.hostAwaySinceMs = nowMs; }
 
     // ----- activity (for idle cleanup) -----
     public void touch() { lastActivityMs = System.currentTimeMillis(); }

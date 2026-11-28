@@ -145,7 +145,7 @@ All backend settings are environment variables with development defaults (see `a
 | `JWT_SECRET` | dev-only value | **Set this when deploying** (at least 32 chars). With `SPRING_PROFILES_ACTIVE=prod` the app refuses to start on the dev default |
 | `JWT_EXPIRATION` | `86400000` (24 h) | Token lifetime in ms |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated frontend origins (REST and WebSocket) |
-| `DDL_AUTO` | `update` | Use `validate` once you manage the schema yourself |
+| `DDL_AUTO` | `validate` | Hibernate only checks the schema; Flyway creates and changes it (see *Database changes*). Use `update` only for throwaway experiments |
 | `SHOW_SQL` | `false` | Log SQL while debugging |
 | `FORWARD_HEADERS_STRATEGY` | `none` | Set to `native` behind a reverse proxy so rate limits see real visitor IPs |
 | `RATE_LIMIT_AUTH_PER_MIN` | `20` | Login/register attempts per IP |
@@ -193,6 +193,14 @@ The live demo runs on free tiers, and the whole setup costs nothing:
 Backend environment variables for a deployment: `SPRING_PROFILES_ACTIVE=prod`, `JWT_SECRET`, `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD`, `CORS_ALLOWED_ORIGINS` (your exact frontend URL, no trailing slash) and `FORWARD_HEADERS_STRATEGY=native`. See *Configuration* above for the full list.
 
 By default live game state is in memory, so run **one** backend instance. To survive restarts or run several instances, add a Redis and set `GAME_STORE=redis` (next section). For a classroom or event, a paid always-on instance avoids the free tier's sleep and restarts.
+
+### Database changes
+
+The schema is owned by [Flyway](https://flywaydb.org). On start the backend applies any new files from `quiz-backend/src/main/resources/db/migration/` and then checks that the entities match the tables.
+
+- **To change a table:** add the next numbered file (for example `V2__add_quiz_tags.sql`) *and* update the entity. Never edit a migration that has already run anywhere.
+- **Existing database** (created by an older version that used `DDL_AUTO=update`): nothing to do. It is recognised as already at version 1. If it is very old and misses columns the current entities need, start it once with `DDL_AUTO=update`, then switch back.
+- **Brand-new database:** `V1__baseline.sql` creates everything.
 
 ### Running more than one backend (Redis)
 

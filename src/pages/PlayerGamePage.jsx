@@ -17,6 +17,7 @@ import TeamBadge from '../components/game/TeamBadge';
 import TypeAnswerForm from '../components/game/TypeAnswerForm';
 import TypedReveal from '../components/game/TypedReveal';
 import PausedBanner from '../components/game/PausedBanner';
+import HostAwayBanner from '../components/game/HostAwayBanner';
 import FlapText from '../components/game/FlapText';
 import GameError from '../components/game/GameError';
 import RoomLoading from '../components/game/RoomLoading';
@@ -77,6 +78,7 @@ export default function PlayerGamePage() {
         </div>
 
         <GameError error={game.fatal ? null : game.error} onDismiss={game.clearError} />
+        {!game.hostConnected && <HostAwayBanner />}
 
         {!revealing ? (
           <>
